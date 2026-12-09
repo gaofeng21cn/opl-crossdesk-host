@@ -16,8 +16,17 @@ if is_plat("windows") then
 end
 add_requires("nlohmann_json 3.11.3")
 
+local headless_host_platform = desktop_platform and
+    (is_plat("windows", "macosx") or (not is_plat("linux") and is_host("windows", "macosx")))
+
+option("CROSSDESK_BUILD_HEADLESS_HOST")
+    set_default(headless_host_platform and os.isdir(path.join(source_dir, "apps/host")))
+    set_showmenu(true)
+    set_description("Build the standalone headless host on Windows or macOS")
+option_end()
+
 option("CROSSDESK_BUILD_DESKTOP")
-    set_default(desktop_platform)
+    set_default(desktop_platform and not headless_host_platform)
     set_showmenu(true)
     set_description("Build the desktop client")
 option_end()
@@ -28,7 +37,8 @@ option("CROSSDESK_BUILD_CLI")
     set_description("Build the terminal controller")
 option_end()
 
-local build_desktop = desktop_platform and not is_config("CROSSDESK_BUILD_DESKTOP", false)
+local build_desktop = desktop_platform and has_config("CROSSDESK_BUILD_DESKTOP")
+local build_headless_host = headless_host_platform and has_config("CROSSDESK_BUILD_HEADLESS_HOST")
 local build_cli = has_config("CROSSDESK_BUILD_CLI")
 if build_cli and not desktop_platform then
     raise("CrossDesk CLI supports Windows, macOS and Linux")
@@ -36,13 +46,16 @@ end
 
 if desktop_platform then
     includes(path.join(source_dir, "apps/desktop/xmake/options.lua"))
-    setup_options_and_dependencies(build_desktop)
+    setup_options_and_dependencies(build_desktop, build_headless_host)
 end
 
 if build_desktop then
-    includes(path.join(source_dir, "apps/desktop/xmake/platform.lua"))
     includes(path.join(source_dir, "apps/desktop/xmake/rules/slint.lua"))
     includes(path.join(source_dir, "apps/desktop/xmake/rules/about_resources.lua"))
+end
+
+if build_desktop or build_headless_host then
+    includes(path.join(source_dir, "apps/desktop/xmake/platform.lua"))
     includes(path.join(source_dir, "apps/desktop/xmake/rules/build_identity.lua"))
     includes(path.join(source_dir, "apps/desktop/xmake/targets.lua"))
 
@@ -105,15 +118,22 @@ if os.isdir(path.join(wire_dir, "tests")) then
     target_end()
 end
 
-if build_desktop then
-    includes(path.join(source_dir, "deps/submodules"),
-        path.join(source_dir, "deps/thirdparty"))
-    setup_targets()
+if build_desktop or build_headless_host then
+    includes(path.join(source_dir, "deps/submodules"))
+    if build_desktop then
+        includes(path.join(source_dir, "deps/thirdparty"))
+    else
+        includes(path.join(source_dir, "deps/thirdparty/openssl"))
+    end
+    if build_headless_host then
+        includes(path.join(source_dir, "apps/desktop/xmake/headless_host.lua"))
+    end
+    setup_targets(build_desktop, build_headless_host)
 end
 
 if build_cli then
     -- Desktop setup already includes MiniRTC and the shared OpenSSL recipe.
-    if not build_desktop then
+    if not build_desktop and not build_headless_host then
         add_requireconfs("**.openssl", "**.openssl3",
             {version = "3.3.2", system = false, override = true})
         includes(path.join(source_dir, "deps/thirdparty/openssl"))

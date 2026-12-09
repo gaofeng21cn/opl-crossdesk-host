@@ -2,6 +2,10 @@
 
 #include <clocale>
 #include <mutex>
+#include <utility>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 #include "platform/path_backend.h"
 
@@ -28,7 +32,20 @@ std::filesystem::path GetPortableRootPath() {
 
 namespace crossdesk {
 
-PathManager::PathManager(const std::string& app_name) : app_name_(app_name) {
+PathManager::PathManager(const std::string& app_name, std::filesystem::path data_root)
+    : app_name_(app_name), data_root_(std::move(data_root)) {
+#ifdef _WIN32
+  // The dynamically loaded WGC plug-in has its own copy of PathManager.
+  if (data_root_.empty()) {
+    constexpr auto name = L"OPL_CROSSDESK_HOST_DATA_DIR";
+    const DWORD size = GetEnvironmentVariableW(name, nullptr, 0);
+    if (size != 0) {
+      std::wstring value(size, L'\0');
+      const DWORD length = GetEnvironmentVariableW(name, value.data(), size);
+      if (length && length < size) data_root_ = value.substr(0, length);
+    }
+  }
+#endif
 #if defined(_WIN32) && CROSSDESK_PORTABLE
   // Older Windows versions ignore the UTF-8 manifest. Initialize each static
   // CRT (including the WGC plug-in's) before converting portable paths.
@@ -38,6 +55,7 @@ PathManager::PathManager(const std::string& app_name) : app_name_(app_name) {
 }
 
 std::filesystem::path PathManager::GetConfigPath() {
+  if (!data_root_.empty()) return data_root_;
 #if CROSSDESK_PORTABLE
   return GetPortableRootPath() / "data";
 #else
@@ -46,6 +64,7 @@ std::filesystem::path PathManager::GetConfigPath() {
 }
 
 std::filesystem::path PathManager::GetCachePath() {
+  if (!data_root_.empty()) return data_root_ / "cache";
 #if CROSSDESK_PORTABLE
   return GetPortableRootPath() / "data";
 #else
@@ -54,6 +73,7 @@ std::filesystem::path PathManager::GetCachePath() {
 }
 
 std::filesystem::path PathManager::GetLogPath() {
+  if (!data_root_.empty()) return data_root_ / "logs";
 #if CROSSDESK_PORTABLE
   return GetPortableRootPath() / "logs";
 #else

@@ -1,0 +1,142 @@
+name: Build CrossDesk Host
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Existing v* tag at the selected commit to publish (optional)"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ${{ matrix.platform }}
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: macos-arm64
+            runner: macos-15
+            xmake_arch: arm64
+          - platform: macos-x64
+            runner: macos-15-intel
+            xmake_arch: x86_64
+          - platform: windows-x64
+            runner: windows-2022
+            xmake_arch: x64
+    env:
+      HOST_ARCH: ${{ matrix.xmake_arch }}
+      HOST_PLATFORM: ${{ matrix.platform }}
+      RELEASE_TAG: ${{ inputs.release_tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: ./.github/actions/ensure-xmake
+        with:
+          minimum-version: "3.1.1"
+      - name: Configure and build
+        shell: bash
+        run: |
+          args=()
+          if [[ -n "$RELEASE_TAG" ]]; then
+            if [[ ! "$RELEASE_TAG" =~ ^v[[:alnum:]][[:alnum:]._-]*$ ]]; then
+              echo "::error::Release tag must start with v and contain only letters, digits, dots, underscores or hyphens"
+              exit 1
+            fi
+            args+=("--CROSSDESK_VERSION=$RELEASE_TAG")
+          fi
+          xmake f -a "$HOST_ARCH" -m release --CROSSDESK_BUILD_HEADLESS_HOST=true \
+            --CROSSDESK_BUILD_DESKTOP=false --USE_CUDA=false -y "${args[@]}"
+          xmake b -v opl_crossdesk_host
+      - name: Smoke test and package
+        shell: python
+        run: |
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import subprocess
+          import tarfile
+          import tempfile
+          import zipfile
+
+          platform = os.environ["HOST_PLATFORM"]
+          windows = platform.startswith("windows")
+          name = "opl-crossdesk-host.exe" if windows else "opl-crossdesk-host"
+          binary, = Path("build").rglob(name)
+          binary = binary.resolve()
+          version = subprocess.check_output([binary, "--version"], text=True).strip()
+          assert version
+          print(version)
+          with tempfile.TemporaryDirectory() as temp:
+              status = json.loads(subprocess.check_output(
+                  [binary, "--status-json", "--data-dir", temp], text=True
+              ))
+              assert status["ok"] and status["version"] == version
+              assert not status["running"] and not status["connected"]
+              assert "password" not in status and not list(Path(temp).iterdir())
+              print(json.dumps(status))
+
+          output = Path("artifacts")
+          output.mkdir()
+          if windows:
+              archive = output / f"opl-crossdesk-host-{platform}.zip"
+              with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zip_file:
+                  zip_file.write(binary, name)
+                  zip_file.write(binary.with_name("wgc_plugin.dll"), "wgc_plugin.dll")
+          else:
+              archive = output / f"opl-crossdesk-host-{platform}.tar.gz"
+              with tarfile.open(archive, "w:gz") as tar:
+                  tar.add(binary, arcname=name)
+          digest = hashlib.sha256()
+          with archive.open("rb") as package:
+              for chunk in iter(lambda: package.read(1024 * 1024), b""):
+                  digest.update(chunk)
+          checksum = digest.hexdigest()
+          (output / "SHA256SUMS.txt").write_text(f"{checksum}  {archive.name}\n", encoding="ascii")
+      - uses: actions/upload-artifact@v4
+        with:
+          name: opl-crossdesk-host-${{ matrix.platform }}
+          path: artifacts/
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: opl-crossdesk-host-*
+          path: downloads
+      - name: Publish release assets
+        shell: bash
+        run: |
+          test "$(git rev-parse "refs/tags/${RELEASE_TAG}^{commit}")" = "$(git rev-parse HEAD)"
+          mkdir release
+          cp downloads/*/*.tar.gz downloads/*/*.zip release/
+          cat downloads/*/SHA256SUMS.txt > release/SHA256SUMS.txt
+          (cd release && sha256sum -c SHA256SUMS.txt)
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" release/* --clobber
+          else
+            gh release create "$RELEASE_TAG" release/* --verify-tag --generate-notes
+          fi

@@ -1,8 +1,6 @@
 name: Check component versions
 
 on:
-  push:
-  pull_request:
   workflow_dispatch:
 
 permissions:

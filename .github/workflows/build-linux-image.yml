@@ -1,21 +1,6 @@
 name: Build Linux Build Image
 
 on:
-  push:
-    branches:
-      - ci/linux-build-image
-    paths:
-      - .dockerignore
-      - .gitmodules
-      - .github/workflows/build-linux-image.yml
-      - docker/linux-build/**
-      - xmake.lua
-      - xmake/**
-      - deps/thirdparty/**
-      - deps/submodules/xmake.lua
-      - deps/submodules/minirtc
-      - deps/submodules/minirtc/xmake.lua
-      - deps/submodules/minirtc/thirdparty/**
   workflow_dispatch:
 
 permissions:

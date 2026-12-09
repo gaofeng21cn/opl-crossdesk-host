@@ -20,9 +20,9 @@ std::string Utf8(const std::filesystem::path& path) {
   return {value.begin(), value.end()};
 }
 
-std::filesystem::path MakeCache() {
+std::filesystem::path MakeCache(const std::filesystem::path& cache_root) {
   std::error_code ec;
-  const auto temp = std::filesystem::temp_directory_path(ec);
+  const auto temp = cache_root.empty() ? std::filesystem::temp_directory_path(ec) : cache_root;
   if (ec) return {};
   std::random_device random;
   for (int attempt = 0; attempt < 20; ++attempt) {
@@ -39,9 +39,11 @@ std::filesystem::path MakeCache() {
 }  // namespace
 
 ClipboardFileTransfer::ClipboardFileTransfer(Send send, Begin begin, Offer offer,
-                                             Progress progress, OnReceiveProgress receive_progress)
+                                             Progress progress, OnReceiveProgress receive_progress,
+                                             std::filesystem::path cache_root)
     : send_(std::move(send)), begin_(std::move(begin)), offer_(std::move(offer)),
-      progress_(std::move(progress)), receive_progress_(std::move(receive_progress)) {
+      progress_(std::move(progress)), receive_progress_(std::move(receive_progress)),
+      cache_root_(std::move(cache_root)) {
   worker_ = std::thread([this] { Run(); });
 }
 
@@ -212,7 +214,7 @@ void ClipboardFileTransfer::StartReceive(uint32_t token) {
   receiving_ = ReceiveProgress{token, expected_.size(), 0, total};
   if (receive_progress_) receive_progress_(*receiving_);
   files_ = std::make_shared<Files>();
-  files_->directory = MakeCache();
+  files_->directory = MakeCache(cache_root_);
   if (files_->directory.empty()) {
     FinishReceive(file_transfer::ReceiveStatus::Failed);
     SendPacket(kReject, token); ResetIncoming(); return;

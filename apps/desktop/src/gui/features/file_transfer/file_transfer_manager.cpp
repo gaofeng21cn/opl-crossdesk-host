@@ -365,6 +365,7 @@ std::shared_ptr<FileReceiver> FileTransferManager::ReceiverFor(
     peer = events ? events->DirectPeer() : nullptr;
   }
   if (!peer || !events || events.get() != handler || (props && (props->closing_ || props->view_only_))) return {};
+  const auto& data_root = owner_.path_manager_->DataRoot();
   std::shared_ptr<FileReceiver> receiver;
   std::filesystem::path default_directory;
   {
@@ -374,7 +375,10 @@ std::shared_ptr<FileReceiver> FileTransferManager::ReceiverFor(
         (closed->second.count("") || closed->second.count(remote)))) return {};
     auto& entry = receivers_[handler][remote];
     if (!entry.session) {
-      entry.session = std::make_shared<FileReceiver>(); entry.handler = events;
+      entry.session = data_root.empty()
+          ? std::make_shared<FileReceiver>()
+          : std::make_shared<FileReceiver>(data_root / "received-files");
+      entry.handler = events;
       entry.default_directory = entry.session->OutputDir();
       // The transfer engine serializes progress callbacks for this receiver.
       entry.session->SetOnReceiveProgress(
@@ -396,7 +400,8 @@ std::shared_ptr<FileReceiver> FileTransferManager::ReceiverFor(
     receiver = entry.session;
     default_directory = entry.default_directory;
   }
-  const auto configured = owner_.config_center_->GetFileTransferSavePath();
+  const auto configured = data_root.empty()
+      ? owner_.config_center_->GetFileTransferSavePath() : std::string{};
   receiver->SetOutputDir(configured.empty() ? default_directory : PathFromUtf8(configured));
   return receiver;
 }
