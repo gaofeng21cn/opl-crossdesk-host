@@ -102,6 +102,7 @@ jobs:
           xmake f -p $env:HOST_PLAT -a $env:HOST_ARCH -m release --CROSSDESK_BUILD_HEADLESS_HOST=true `
             --CROSSDESK_BUILD_DESKTOP=false --CROSSDESK_PORTABLE=false --USE_CUDA=false -y @argsList
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # The host target also builds the service, session helper and WGC plug-in.
           xmake b -v opl_crossdesk_host
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Smoke test and package
@@ -136,12 +137,24 @@ jobs:
           output = Path("artifacts")
           output.mkdir()
           if windows:
+              service = binary.with_name("opl-crossdesk-service.exe")
+              helper = binary.with_name("crossdesk_session_helper.exe")
+              wgc = binary.with_name("wgc_plugin.dll")
+              driver = binary.with_name("usbmmidd_v2")
+              for path in (service, helper, wgc, driver / "deviceinstaller64.exe"):
+                  assert path.is_file(), f"Missing Windows host component: {path.name}"
+              subprocess.run([service], check=True, timeout=15)
+              rejected = subprocess.run(
+                  [binary, "--unattended-host", r"Global\CrossDeskUnattendedStop-smoke",
+                   r"Global\CrossDeskServiceLifetime-smoke"],
+                  capture_output=True, text=True, timeout=15,
+              )
+              assert rejected.returncode == 1 and "requires an authorized SYSTEM service" in rejected.stderr
               archive = output / f"opl-crossdesk-host-{platform}.zip"
               with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zip_file:
-                  zip_file.write(binary, name)
-                  wgc = binary.with_name("wgc_plugin.dll")
-                  if wgc.is_file():
-                      zip_file.write(wgc, "wgc_plugin.dll")
+                  for path in (binary, service, helper, wgc, *sorted(driver.rglob("*"))):
+                      if path.is_file():
+                          zip_file.write(path, path.relative_to(binary.parent).as_posix())
           else:
               archive = output / f"opl-crossdesk-host-{platform}.tar.gz"
               with tarfile.open(archive, "w:gz") as tar:

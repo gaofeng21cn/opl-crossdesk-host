@@ -760,6 +760,7 @@ function setup_targets(build_desktop, build_headless_host)
             add_deps("windows_unattended_config")
             add_files("apps/desktop/src/platform/windows/gui/application/unattended_application.cpp")
             add_files("apps/desktop/src/platform/windows/gui/application/local_host_application.cpp",
+                "apps/desktop/src/platform/windows/gui/runtime/unattended_local_host.cpp",
                 "apps/desktop/src/platform/windows/service/local_host_channel.cpp")
             add_syslinks("Wtsapi32", "Shell32", "Ole32")
             add_links("opengl32")
@@ -839,13 +840,18 @@ function setup_targets(build_desktop, build_headless_host)
                 "apps/desktop/src/platform/windows/screen_capturer",
                 "deps/submodules/minirtc/src/api")
 
-        if build_desktop then
+        if build_desktop or build_headless_host then
         target("crossdesk_service")
             set_kind("binary")
+            if not build_desktop then
+                set_basename("opl-crossdesk-service")
+                add_defines("CROSSDESK_HEADLESS_SERVICE=1")
+            end
             add_packages("nlohmann_json")
-            add_includedirs("libs/wire/include")
+            add_includedirs("apps/desktop/src", "libs/wire/include")
             add_deps("rd_log", "path_manager", "windows_unattended_config")
-            add_links("Advapi32", "Wtsapi32", "Ole32", "Userenv")
+            add_deps("crossdesk_session_helper", {inherit = false})
+            add_links("Advapi32", "Wtsapi32", "Ole32", "Userenv", "Shell32")
             add_files("apps/desktop/src/platform/windows/service/main.cpp",
                 "apps/desktop/src/platform/windows/service/service_host.cpp",
                 "apps/desktop/src/platform/windows/service/rdp_session_handoff.cpp")
@@ -853,6 +859,7 @@ function setup_targets(build_desktop, build_headless_host)
                 {defines = windows_resource_defines})
             add_includedirs("apps/desktop/src/platform/windows/service",
                 "apps/desktop/src/platform/windows/screen_capturer")
+            after_build(copy_usbmmidd_package)
 
         target("crossdesk_session_helper")
             set_kind("binary")
@@ -916,12 +923,10 @@ function setup_targets(build_desktop, build_headless_host)
                     files = {script, path.join(desktop, "resources/macos/CrossDeskMicrophone-Info.plist"),
                         path.join(desktop, "src/platform/macos/virtual_microphone/crossdesk_microphone.cpp")}})
             end)
-        elseif is_os("windows") then
-            after_build(copy_usbmmidd_package)
         end
     end
 
     if build_headless_host then
-        setup_headless_host_target(version_define)
+        setup_headless_host_target(version_define, copy_usbmmidd_package)
     end
 end

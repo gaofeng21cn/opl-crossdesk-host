@@ -19,7 +19,6 @@
 
 #include "application/signal_connection_indicator.h"
 #include "rendering/video_geometry.h"
-#include "runtime/cursor_state_provider.h"
 #include "runtime/gui_runtime.h"
 
 namespace crossdesk {
@@ -43,12 +42,6 @@ private:
   struct SlintUi;
   struct StreamView;
   StreamView* FindStreamView(const std::string& id);
-  struct CursorDeliveryState {
-    CursorState last_sent{};
-    bool has_sent = false;
-    bool feedback_pending = false;
-    std::chrono::steady_clock::time_point last_sent_time{};
-  };
 
   void InitializeLogger();
   bool InitializeSettings();
@@ -76,7 +69,6 @@ private:
   void PollUpdateCheck();
   void ExportDiagnosticLogs();
   void PollDiagnosticExport();
-  void ShareLocalCursorState();
   bool RequestPasswordChange(const std::string &password);
   void HandlePasswordChangeResult();
   void HandleCredentialRecovery();
@@ -189,10 +181,6 @@ private:
 #if CROSSDESK_HAS_UPDATER
   std::unique_ptr<updater::Controller> updater_;
 #endif
-  CursorStateProvider cursor_state_provider_;
-  std::unordered_map<std::string, CursorDeliveryState>
-      cursor_delivery_states_;
-  uint32_t cursor_state_sequence_ = 0;
   std::chrono::steady_clock::time_point next_video_frame_time_{};
   std::chrono::steady_clock::time_point last_video_frame_gap_log_time_{};
   std::atomic<bool> video_present_queued_{false};

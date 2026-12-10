@@ -101,9 +101,13 @@ bool ApplyServiceAutostart(StartupChange change, std::string& error) {
   }
 
   const auto executable = platform::GetAutostartExecutablePath();
-  const auto service = platform::SiblingExecutablePath(L"crossdesk_service.exe");
+  auto service = platform::SiblingExecutablePath(L"opl-crossdesk-service.exe");
   std::error_code file_error;
+  if (!std::filesystem::is_regular_file(service, file_error))
+    service = platform::SiblingExecutablePath(L"crossdesk_service.exe");
   if (executable.empty() || !std::filesystem::is_regular_file(service, file_error) ||
+      !std::filesystem::is_regular_file(
+          platform::ResolveCrossDeskHost(service.parent_path()), file_error) ||
       !std::filesystem::is_regular_file(service.parent_path() / L"crossdesk_session_helper.exe", file_error)) {
     error = "The Windows service or session helper is missing. Repair the installation";
     return false;

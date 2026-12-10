@@ -24,6 +24,7 @@
 #include "desktop_transition_policy.h"
 #include "named_pipe_deadline.h"
 #include "path_manager.h"
+#include "platform/windows/executable_path.h"
 #include "rd_log.h"
 #include "session_helper_shared.h"
 #include "session_ui_processes.h"
@@ -41,7 +42,6 @@ using Json = nlohmann::json;
 constexpr char kSecureDesktopKeyboardIpcCommandPrefix[] = "secure-input-key:";
 constexpr char kSecureDesktopMouseIpcCommandPrefix[] = "secure-input-mouse:";
 constexpr char kRelativeMouseIpcCommandPrefix[] = "secure-input-relative-mouse:";
-constexpr wchar_t kCrossDeskClientProcessName[] = L"crossdesk.exe";
 constexpr DWORD kCrossDeskClientMonitorIntervalMs = 1000;
 constexpr ULONGLONG kCrossDeskClientMonitorStartupGraceMs = 5000;
 constexpr ULONGLONG kSasSecureDesktopGraceMs = 15000;
@@ -223,7 +223,8 @@ bool HasRunningCrossDeskClientProcess() {
   }
 
   do {
-    if (_wcsicmp(entry.szExeFile, kCrossDeskClientProcessName) == 0) {
+    if (_wcsicmp(entry.szExeFile, platform::kHeadlessHostExecutable) == 0 ||
+        _wcsicmp(entry.szExeFile, platform::kDesktopClientExecutable) == 0) {
       CloseHandle(snapshot);
       return true;
     }
@@ -1188,9 +1189,13 @@ void CrossDeskServiceHost::ClientProcessMonitorLoop() {
       }
     }
     const DWORD console_session = WTSGetActiveConsoleSessionId();
+    const auto executable = platform::ResolveCrossDeskHost(
+        std::filesystem::path(GetCurrentExecutablePathW()).parent_path());
+    const bool headless = _wcsicmp(executable.filename().c_str(),
+                                  platform::kHeadlessHostExecutable) == 0;
     const auto action =
         UnattendedAction((enabled || SharedHostIdentity::GuiPresent()) &&
-                             SharedHostIdentity::Configured(), console_session,
+                             (headless || SharedHostIdentity::Configured()), console_session,
                          unattended_process_ != nullptr, unattended_session_);
     if (action == UnattendedProcessAction::stop) StopUnattendedHost();
     if (action == UnattendedProcessAction::start) {
@@ -1235,9 +1240,8 @@ bool CrossDeskServiceHost::LaunchUnattendedHost(DWORD session_id) {
         "Repaired machine identity directory permissions before host launch: {}",
         directory_diagnostic);
   }
-  const auto executable =
-      std::filesystem::path(GetCurrentExecutablePathW()).parent_path() /
-      L"CrossDesk.exe";
+  const auto executable = platform::ResolveCrossDeskHost(
+      std::filesystem::path(GetCurrentExecutablePathW()).parent_path());
   GUID nonce{};
   wchar_t guid[40]{};
   if (FAILED(CoCreateGuid(&nonce)) || !StringFromGUID2(nonce, guid, 40))
@@ -2769,6 +2773,8 @@ ServiceRegistrationState QueryCrossDeskServiceRegistration(
   }
   std::error_code error;
   if (!std::filesystem::is_regular_file(expected, error) ||
+      !std::filesystem::is_regular_file(
+          platform::ResolveCrossDeskHost(expected.parent_path()), error) ||
       !std::filesystem::is_regular_file(
           expected.parent_path() / L"crossdesk_session_helper.exe", error)) {
     return ServiceRegistrationState::repair_required;

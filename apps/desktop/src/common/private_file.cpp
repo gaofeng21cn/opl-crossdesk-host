@@ -43,7 +43,7 @@ std::vector<unsigned char> CurrentUser() {
   Require(ok, "Cannot read user token");
   return data;
 }
-PSECURITY_DESCRIPTOR PrivateSecurityDescriptor(bool directory) {
+PSECURITY_DESCRIPTOR PrivateSecurityDescriptor(bool directory, bool public_status = false) {
   auto user = CurrentUser();
   LPWSTR sid = nullptr;
   Require(ConvertSidToStringSidW(
@@ -51,8 +51,9 @@ PSECURITY_DESCRIPTOR PrivateSecurityDescriptor(bool directory) {
           "Cannot read user SID");
   // An elevated token can default to Administrators as the owner even when
   // its DACL grants access only to TokenUser. Always set both explicitly.
-  const auto acl = L"O:" + std::wstring(sid) + L"D:P(A;" +
-                   (directory ? L"OICI" : L"") + L";FA;;;" + sid + L")";
+  auto acl = L"O:" + std::wstring(sid) + L"D:P(A;" +
+             (directory ? L"OICI" : L"") + L";FA;;;" + sid + L")";
+  if (public_status) acl += L"(A;;GR;;;AU)";
   LocalFree(sid);
   PSECURITY_DESCRIPTOR descriptor = nullptr;
   Require(ConvertStringSecurityDescriptorToSecurityDescriptorW(
@@ -82,10 +83,12 @@ unsigned long ReplaceTemporaryFile(const std::filesystem::path& temporary,
 }
 #endif
 
-void Write(const std::filesystem::path& path, const std::string& text) {
+namespace {
+void WriteFileAtomically(const std::filesystem::path& path, const std::string& text,
+                         [[maybe_unused]] bool public_status) {
   const auto temporary = path.parent_path() / (".write-" + RandomSuffix());
 #ifdef _WIN32
-  auto descriptor = PrivateSecurityDescriptor(false);
+  auto descriptor = PrivateSecurityDescriptor(false, public_status);
   SECURITY_ATTRIBUTES security{sizeof(security), descriptor, FALSE};
   HANDLE file = CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, &security,
                             CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -127,6 +130,18 @@ void Write(const std::filesystem::path& path, const std::string& text) {
   Require(durable, "Cannot persist private directory entry");
 #endif
 }
+}  // namespace
+
+void Write(const std::filesystem::path& path, const std::string& text) {
+  WriteFileAtomically(path, text, false);
+}
+
+#ifdef _WIN32
+void WritePublicStatus(const std::filesystem::path& path, const std::string& text) {
+  WriteFileAtomically(path, text, true);
+}
+#endif
+
 namespace {
 #ifdef _WIN32
 using FileHandle = std::unique_ptr<void, decltype(&CloseHandle)>;

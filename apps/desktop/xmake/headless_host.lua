@@ -1,4 +1,4 @@
-function setup_headless_host_target(version_define)
+function setup_headless_host_target(version_define, copy_usbmmidd_package)
     target("opl_crossdesk_host")
         set_kind("binary")
         set_basename("opl-crossdesk-host")
@@ -30,9 +30,11 @@ function setup_headless_host_target(version_define)
                 path.join(os.projectdir(), "apps/desktop/resources/windows/crossdesk_portable.manifest"),
                 {force = true})
             add_deps("windows_unattended_config")
-            add_deps("wgc_plugin", {inherit = false})
+            add_deps("crossdesk_service", {inherit = false})
+            after_build(copy_usbmmidd_package)
             add_includedirs("apps/desktop/src/platform/windows/service")
             add_files("apps/desktop/src/platform/windows/gui/runtime/windows_service_runtime.cpp",
+                "apps/desktop/src/platform/windows/gui/runtime/unattended_local_host.cpp",
                 "apps/desktop/src/platform/windows/service/autostart_control.cpp",
                 "apps/desktop/src/platform/windows/service/autostart_state.cpp",
                 "apps/desktop/src/platform/windows/service/local_host_channel.cpp",
