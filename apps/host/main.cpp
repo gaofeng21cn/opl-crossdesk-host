@@ -300,7 +300,9 @@ int ReadStatus(const Options& options) {
         credential_cache::Valid(cache)) {
       const char* stored = self_hosted ? cache.base.self_hosted_id : cache.base.client_id_with_password;
       const std::string_view identity(stored, 16);
-      if (stored[16] == '\0' && ValidIdentity(identity) && status["deviceId"] == identity.substr(0, 9)) {
+      if (stored[16] == '\0' && ValidIdentity(identity) &&
+          status["deviceId"].is_string() &&
+          status["deviceId"].get_ref<const std::string&>() == identity.substr(0, 9)) {
         auto& password = status["password"] = identity.substr(10);
         WipeOnExit wipe{password.get_ref<std::string&>()};
         auto output = status.dump();
