@@ -102,6 +102,7 @@ jobs:
           xmake f -p $env:HOST_PLAT -a $env:HOST_ARCH -m release --CROSSDESK_BUILD_HEADLESS_HOST=true `
             --CROSSDESK_BUILD_DESKTOP=false --CROSSDESK_PORTABLE=false --USE_CUDA=false -y @argsList
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          # The host target also builds the service, session helper and WGC plug-in.
           xmake b -v opl_crossdesk_host
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Smoke test and package
@@ -111,6 +112,7 @@ jobs:
           import json
           import os
           from pathlib import Path
+          import platform as platform_mod
           import subprocess
           import tarfile
           import tempfile
@@ -121,27 +123,49 @@ jobs:
           name = "opl-crossdesk-host.exe" if windows else "opl-crossdesk-host"
           binary, = Path("build").rglob(name)
           binary = binary.resolve()
-          version = subprocess.check_output([binary, "--version"], text=True).strip()
-          assert version
-          print(version)
-          with tempfile.TemporaryDirectory() as temp:
-              status = json.loads(subprocess.check_output(
-                  [binary, "--status-json", "--data-dir", temp], text=True
-              ))
-              assert status["ok"] and status["version"] == version
-              assert not status["running"] and not status["connected"]
-              assert "password" not in status and not list(Path(temp).iterdir())
-              print(json.dumps(status))
+          if not windows and platform_mod.machine() != os.environ["HOST_ARCH"]:
+              subprocess.run(
+                  ["/usr/bin/lipo", str(binary), "-verify_arch", os.environ["HOST_ARCH"]],
+                  check=True,
+              )
+              load_commands = subprocess.check_output(
+                  ["/usr/bin/otool", "-l", str(binary)], text=True
+              )
+              assert any(line.split() == ["minos", "14.0"] for line in load_commands.splitlines())
+          else:
+              version = subprocess.check_output([binary, "--version"], text=True).strip()
+              assert version
+              print(version)
+              with tempfile.TemporaryDirectory() as temp:
+                  status = json.loads(subprocess.check_output(
+                      [binary, "--status-json", "--data-dir", temp], text=True
+                  ))
+                  assert status["ok"] and status["version"] == version
+                  assert not status["running"] and not status["connected"]
+                  assert "password" not in status and not list(Path(temp).iterdir())
+                  print(json.dumps(status))
 
           output = Path("artifacts")
           output.mkdir()
           if windows:
+              service = binary.with_name("opl-crossdesk-service.exe")
+              helper = binary.with_name("crossdesk_session_helper.exe")
+              wgc = binary.with_name("wgc_plugin.dll")
+              driver = binary.with_name("usbmmidd_v2")
+              for path in (service, helper, wgc, driver / "deviceinstaller64.exe"):
+                  assert path.is_file(), f"Missing Windows host component: {path.name}"
+              subprocess.run([service], check=True, timeout=15)
+              rejected = subprocess.run(
+                  [binary, "--unattended-host", r"Global\CrossDeskUnattendedStop-smoke",
+                   r"Global\CrossDeskServiceLifetime-smoke"],
+                  capture_output=True, text=True, timeout=15,
+              )
+              assert rejected.returncode == 1 and "requires an authorized SYSTEM service" in rejected.stderr
               archive = output / f"opl-crossdesk-host-{platform}.zip"
               with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zip_file:
-                  zip_file.write(binary, name)
-                  wgc = binary.with_name("wgc_plugin.dll")
-                  if wgc.is_file():
-                      zip_file.write(wgc, "wgc_plugin.dll")
+                  for path in (binary, service, helper, wgc, *sorted(driver.rglob("*"))):
+                      if path.is_file():
+                          zip_file.write(path, path.relative_to(binary.parent).as_posix())
           else:
               archive = output / f"opl-crossdesk-host-{platform}.tar.gz"
               with tarfile.open(archive, "w:gz") as tar:

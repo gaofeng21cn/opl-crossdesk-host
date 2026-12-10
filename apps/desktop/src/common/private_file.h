@@ -17,6 +17,8 @@ void EnsureDirectory(const std::filesystem::path& directory,
 std::string Read(const std::filesystem::path& path);
 void Write(const std::filesystem::path& path, const std::string& text);
 #ifdef _WIN32
+// Atomically publish password-free status with read-only access for local users.
+void WritePublicStatus(const std::filesystem::path& path, const std::string& text);
 // Atomically replace a private file and return the Win32 status, including
 // sharing violations that MoveFileEx reports as access denied.
 unsigned long ReplaceTemporaryFile(const std::filesystem::path& temporary,

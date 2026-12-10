@@ -28,6 +28,7 @@
 #include "network/lan/lan_session_manager.h"
 #include "privacy_controller.h"
 #include "runtime/gui_state.h"
+#include "runtime/cursor_state_provider.h"
 #include "runtime/disconnect_lock_policy.h"
 #include "runtime/display_resolution_restoration.h"
 #include "runtime/announcement_inbox.h"
@@ -311,6 +312,11 @@ class GuiRuntime : protected gui_detail::GuiState {
   bool ForwardUserSessionData(const std::string& id, const std::string& stream,
                               const char* data, size_t size, bool trusted);
   void PublishLocalHostStatus();
+  static TrustedDevices::Device ReadLocalHostDevice(const nlohmann::json& message);
+  void TickUnattendedLocalHost(
+      const std::function<bool(const std::string&)>& request_password,
+      const std::function<void(bool)>& apply_settings,
+      const std::function<void()>& stop_id_connections);
   bool SendLocalHostCommand(nlohmann::json message);
 #endif
   bool UserSessionFeaturesAvailable() const {
@@ -320,6 +326,18 @@ class GuiRuntime : protected gui_detail::GuiState {
     return !unattended_host_;
 #endif
   }
+  void ShareLocalCursorState();
+  struct CursorDeliveryState {
+    CursorState last_sent{};
+    bool has_sent = false;
+    bool feedback_pending = false;
+    std::chrono::steady_clock::time_point last_sent_time{};
+  };
+
+  CursorStateProvider cursor_state_provider_;
+  std::unordered_map<std::string, CursorDeliveryState>
+      cursor_delivery_states_;
+  uint32_t cursor_state_sequence_ = 0;
   AnnouncementInbox announcements_;
   PrivacySessionPolicy privacy_sessions_;
   DisconnectLockPolicy disconnect_lock_;

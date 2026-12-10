@@ -4,6 +4,9 @@
 #include <string>
 
 #include "service_host.h"
+#ifdef CROSSDESK_HEADLESS_SERVICE
+#include "unattended_config.h"
+#endif
 
 namespace {
 
@@ -18,7 +21,7 @@ std::wstring GetExecutablePath() {
 
 void PrintUsage() {
   std::cout
-      << "CrossDesk Windows service skeleton\n"
+      << "CrossDesk Windows service\n"
       << "  --service    Run under the Windows Service Control Manager\n"
       << "  --console    Run the service loop in console mode\n"
       << "  --install    Install the service for the current executable\n"
@@ -49,8 +52,18 @@ int main(int argc, char* argv[]) {
   }
   if (command == "--install") {
     std::wstring executable_path = GetExecutablePath();
+#ifdef CROSSDESK_HEADLESS_SERVICE
+    // Keep the same SCM registration and machine identity. SCM starts the
+    // new ImagePath only after the current process has stopped.
+    bool success = !executable_path.empty() &&
+                   crossdesk::RepairUnattendedDirectory(true) &&
+                   crossdesk::SetUnattendedEnabled(true) &&
+                   crossdesk::InstallCrossDeskService(executable_path) &&
+                   crossdesk::StopCrossDeskService(20000);
+#else
     bool success = !executable_path.empty() &&
                    crossdesk::InstallCrossDeskService(executable_path);
+#endif
     std::cout << (success ? "install ok" : "install failed") << std::endl;
     return success ? 0 : 1;
   }

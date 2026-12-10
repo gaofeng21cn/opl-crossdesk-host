@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cstring>
 #include <string>
+#include "platform/windows/executable_path.h"
 #include "rd_log.h"
 
 namespace crossdesk {
@@ -53,10 +54,16 @@ bool LocalHostChannel::Authenticate(HANDLE pipe, std::string& reason) const {
   reason = "pipe peer belongs to another session";
   if (!ProcessIdToSessionId(pid, &session) || session != session_) return false;
   Handle process{OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)};
-  const auto expected = ImagePath(GetCurrentProcess());
+  const std::filesystem::path own = ImagePath(GetCurrentProcess());
+  const std::filesystem::path peer = process.value == INVALID_HANDLE_VALUE || !process.value
+      ? std::filesystem::path{} : std::filesystem::path(ImagePath(process.value));
   reason = "pipe peer executable does not match this installation";
-  if (!process.value || expected.empty() ||
-      _wcsicmp(expected.c_str(), ImagePath(process.value).c_str())) return false;
+  if (own.empty() || peer.empty()) return false;
+  const bool same_image = _wcsicmp(own.c_str(), peer.c_str()) == 0;
+  const auto directory = own.parent_path();
+  const auto companion = directory /
+      (server_ ? platform::kDesktopClientExecutable : platform::kHeadlessHostExecutable);
+  if (!same_image && _wcsicmp(companion.c_str(), peer.c_str()) != 0) return false;
   Handle token;
   reason = "pipe peer token cannot be queried";
   if (!OpenProcessToken(process.value, TOKEN_QUERY, &token.value)) return false;

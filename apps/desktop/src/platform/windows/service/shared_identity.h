@@ -31,7 +31,8 @@ class SharedHostIdentity {
       const std::filesystem::path& cache,
       const std::filesystem::path& trusted_devices, bool import_existing,
       std::string& error, bool& retryable);
-  static std::unique_ptr<SharedHostIdentity> AcquireHost(std::string& error);
+  static std::unique_ptr<SharedHostIdentity> AcquireHost(std::string& error,
+                                                        bool allow_standalone = false);
 
   bool Publish(const std::string& host_config, std::string& error);
   const std::string& HostConfig() const { return host_config_; }
@@ -45,6 +46,7 @@ class SharedHostIdentity {
   std::filesystem::path cache_, trusted_;
   HANDLE lease_ = INVALID_HANDLE_VALUE;
   bool gui_ = false;
+  bool standalone_ = false;
   std::string host_config_;
   std::mutex mutex_;
 };

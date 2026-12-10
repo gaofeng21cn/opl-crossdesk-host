@@ -283,16 +283,34 @@ std::unique_ptr<SharedHostIdentity> SharedHostIdentity::AttachGui(
   return nullptr;
 }
 
-std::unique_ptr<SharedHostIdentity> SharedHostIdentity::AcquireHost(std::string& error) {
+std::unique_ptr<SharedHostIdentity> SharedHostIdentity::AcquireHost(
+    std::string& error, bool allow_standalone) {
   error.clear();
   try {
     Require(IsLocalSystemProcess(), "Machine identity requires SYSTEM");
     RequireMachineDirectory(false);
-    HANDLE lease = Lock(L"identity-owner.lock");
-    Require(lease != INVALID_HANDLE_VALUE, "Machine identity is already in use");
-    const auto cache = UnattendedDataPath() / L"host";
+    const auto host = UnattendedDataPath() / L"host";
+    // A missing snapshot permits a fresh headless profile. An unreadable or
+    // invalid snapshot still fails closed, preserving the existing identity.
+    std::error_code snapshot_error;
+    const bool standalone = allow_standalone &&
+        !std::filesystem::exists(UnattendedDataPath() / kSnapshot, snapshot_error) &&
+        !snapshot_error;
+    const auto cache = standalone ? host / L"cache" : host;
+    Handle lease{Lock(L"identity-owner.lock")};
+    Require(lease.value != INVALID_HANDLE_VALUE, "Machine identity is already in use");
     auto result = std::unique_ptr<SharedHostIdentity>(
-        new SharedHostIdentity(cache, cache / L"trusted-devices", lease, false));
+        new SharedHostIdentity(cache, cache / L"trusted-devices", lease.value, false));
+    lease.value = INVALID_HANDLE_VALUE;
+    result->standalone_ = standalone;
+    if (standalone) {
+      Require(unattended_detail::RepairPrivateDirectory(host, true, &error) &&
+              unattended_detail::RepairPrivateDirectory(cache, true, &error),
+              "Cannot protect the headless machine profile");
+      const auto config = host / L"config.ini";
+      if (std::filesystem::exists(config)) Read(config);
+      return result;
+    }
     result->Import();
     private_file::Write(cache / "config.ini", result->host_config_);
     return result;
@@ -334,6 +352,11 @@ bool SharedHostIdentity::Publish(const std::string& host_config, std::string& er
   error.clear();
   try {
     Require(!gui_ && lease_ != INVALID_HANDLE_VALUE, "Machine identity lease is unavailable");
+    if (standalone_) {
+      if (!host_config.empty())
+        private_file::Write(cache_.parent_path() / L"config.ini", host_config);
+      return true;
+    }
     auto cache = ValidateCache(Read(cache_ / "secure_cache_v3.enc"));
     std::memset(cache.base.key, 0, sizeof(cache.base.key));
     std::memset(cache.base.iv, 0, sizeof(cache.base.iv));

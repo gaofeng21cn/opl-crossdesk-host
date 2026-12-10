@@ -23,6 +23,9 @@
 #ifdef _WIN32
 #include <windows.h>
 #include "platform/windows/winrt_apartment.h"
+#include "service_lifetime.h"
+#include "shared_identity.h"
+#include "unattended_config.h"
 #else
 #include <fcntl.h>
 #include <sys/file.h>
@@ -51,6 +54,18 @@ using namespace std::chrono_literals;
 
 #ifdef _WIN32
 std::atomic<bool> stop_requested{false};
+using EventHandle = std::unique_ptr<void, decltype(&CloseHandle)>;
+
+bool SameWindowsPath(const fs::path& left, const fs::path& right) {
+  return CompareStringOrdinal(left.lexically_normal().make_preferred().c_str(), -1,
+                              right.lexically_normal().make_preferred().c_str(), -1,
+                              TRUE) == CSTR_EQUAL;
+}
+
+fs::path MachineHostDirectory() {
+  const auto root = UnattendedDataPath();
+  return root.empty() ? root : root / L"host";
+}
 
 BOOL WINAPI ConsoleControl(DWORD event) {
   if (event != CTRL_C_EVENT && event != CTRL_BREAK_EVENT &&
@@ -152,6 +167,9 @@ struct Options {
   int port = 0;
   std::array<char, 6> password{};
   bool password_stdin = false, status_json = false, include_secret = false;
+#ifdef _WIN32
+  std::wstring stop_event, lifetime_mutex;
+#endif
 };
 
 void CopyPassword(Options& options, std::string_view value) {
@@ -175,7 +193,19 @@ void ReadPassword(Options& options, std::istream& input) {
 
 void ParseOptions(Options& options, int argc, char** argv) {
   bool password_source = false;
-  for (int index = 1; index < argc; ++index) {
+  int first_option = 1;
+#ifdef _WIN32
+  if (argc > 1 && std::string_view(argv[1]) == "--unattended-host") {
+    if (argc < 4 ||
+        !std::string_view(argv[2]).starts_with("Global\\CrossDeskUnattendedStop-") ||
+        !std::string_view(argv[3]).starts_with("Global\\CrossDeskServiceLifetime-"))
+      throw std::invalid_argument("Invalid unattended service IPC arguments");
+    options.stop_event = PathFromUtf8(argv[2]).wstring();
+    options.lifetime_mutex = PathFromUtf8(argv[3]).wstring();
+    first_option = 4;
+  }
+#endif
+  for (int index = first_option; index < argc; ++index) {
     const std::string_view flag(argv[index]);
     const auto value = [&]() -> char* {
       if (++index == argc || !*argv[index]) throw std::invalid_argument("Missing option value");
@@ -206,6 +236,13 @@ void ParseOptions(Options& options, int argc, char** argv) {
       throw std::invalid_argument("Unknown option; see --help");
     }
   }
+#ifdef _WIN32
+  if (!options.stop_event.empty()) {
+    if (!options.data_dir.empty() || options.status_json)
+      throw std::invalid_argument("The unattended service uses the machine profile");
+    options.data_dir = MachineHostDirectory();
+  }
+#endif
   if (options.data_dir.empty()) throw std::invalid_argument("--data-dir is required");
   if (options.status_json && (password_source || !options.server.empty() || options.port))
     throw std::invalid_argument("--status-json reads existing state");
@@ -237,8 +274,7 @@ Json Status(const Options& options, const std::string& host, int port, bool self
           {"pid", 0}, {"permissions", Permissions()}, {"updatedAt", nullptr}};
 }
 
-std::string Timestamp() {
-  const auto now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+std::string Timestamp(std::time_t now = std::time(nullptr)) {
   std::tm utc{};
 #ifdef _WIN32
   gmtime_s(&utc, &now);
@@ -261,7 +297,7 @@ int ReadStatus(const Options& options) {
     ini.LoadData(text);
   }
   constexpr auto section = "Settings";
-  const bool self_hosted = ini.GetBoolValue(section, "enable_self_hosted", false);
+  bool self_hosted = ini.GetBoolValue(section, "enable_self_hosted", false);
   const ConfigCenter defaults("", ConfigCenter::LoadMode::ReadOnly);
   Json status = Status(options,
       self_hosted ? ini.GetValue(section, "signal_server_host", "") : defaults.GetDefaultServerHost(),
@@ -275,16 +311,41 @@ int ReadStatus(const Options& options) {
       std::error_code ec;
       const auto saved_dir = saved["dataDir"].is_string()
           ? PathFromUtf8(saved["dataDir"].get_ref<const std::string&>()) : fs::path{};
-      if (fs::equivalent(options.data_dir, saved_dir, ec) &&
+      bool machine_status = false;
+#ifdef _WIN32
+      machine_status = saved.value("unattendedService", Json{}) == true &&
+          SameWindowsPath(options.data_dir, MachineHostDirectory()) &&
+          SameWindowsPath(options.data_dir, saved_dir);
+      if (machine_status) {
+        for (const auto* key : {"serverHost", "serverPort", "selfHosted", "permissions"}) {
+          const auto field = saved.find(key);
+          if (field != saved.end() && (field->type() == status[key].type() ||
+              (std::string_view(key) == "serverPort" && field->is_number_integer())))
+            status[key] = *field;
+        }
+        status["unattendedService"] = true;
+        self_hosted = status["selfHosted"].get<bool>();
+      }
+#endif
+      if (machine_status || (fs::equivalent(options.data_dir, saved_dir, ec) &&
           saved.value("serverHost", Json{}) == status["serverHost"] &&
           saved.value("serverPort", Json{}) == status["serverPort"] &&
-          saved.value("selfHosted", Json{}) == status["selfHosted"]) {
+          saved.value("selfHosted", Json{}) == status["selfHosted"])) {
         for (const auto* key : {"ok", "running", "connected", "deviceId", "hasPassword",
                                "passwordApplied", "version", "pid", "updatedAt"}) {
           const auto field = saved.find(key);
           if (field != saved.end() && (field->type() == status[key].type() ||
               (std::string_view(key) == "pid" && field->is_number_integer()) ||
               (std::string_view(key) == "updatedAt" && field->is_string()))) status[key] = *field;
+        }
+        if (machine_status) {
+          const auto now = std::time(nullptr);
+          const auto updated = status["updatedAt"];
+          if (!updated.is_string() ||
+              updated < Timestamp(now - 15) || updated > Timestamp(now + 1)) {
+            status["running"] = false;
+            status["connected"] = false;
+          }
         }
       }
     }
@@ -295,7 +356,12 @@ int ReadStatus(const Options& options) {
       credential_cache::CacheV3& cache;
       ~ClearCache() { OPENSSL_cleanse(&cache, sizeof(cache)); }
     } clear{cache};
-    std::ifstream cache_file(options.data_dir / "cache" / "secure_cache_v3.enc", std::ios::binary);
+    auto cache_path = options.data_dir / "cache" / "secure_cache_v3.enc";
+#ifdef _WIN32
+    if (status.contains("unattendedService") && SharedHostIdentity::Configured())
+      cache_path = options.data_dir / "secure_cache_v3.enc";
+#endif
+    std::ifstream cache_file(cache_path, std::ios::binary);
     if (cache_file.read(reinterpret_cast<char*>(&cache), sizeof(cache)) &&
         credential_cache::Valid(cache)) {
       const char* stored = self_hosted ? cache.base.self_hosted_id : cache.base.client_id_with_password;
@@ -331,15 +397,37 @@ std::string PasswordRequestId() {
 
 class HeadlessHost final : private GuiRuntime {
  public:
-  explicit HeadlessHost(const Options& options) : options_(options) {}
+  explicit HeadlessHost(const Options& options)
+      : options_(options), desired_password_(options.password) {}
+  ~HeadlessHost() { OPENSSL_cleanse(desired_password_.data(), desired_password_.size()); }
 
-  int Run() {
+  int Run(
+#ifdef _WIN32
+      HANDLE stop_event, HANDLE heartbeat
+#endif
+  ) {
     path_manager_ = std::make_unique<PathManager>("CrossDesk", options_.data_dir);
-    const auto cache = path_manager_->GetCachePath();
-    const auto logs = path_manager_->GetLogPath();
-    private_file::EnsureDirectory(cache);
-    private_file::EnsureDirectory(logs);
-    private_file::EnsureDirectory(options_.data_dir / "received-files");
+    auto cache = path_manager_->GetCachePath();
+    auto trusted = cache / "trusted-devices";
+    auto logs = path_manager_->GetLogPath();
+#ifdef _WIN32
+    if (stop_event) {
+      unattended_host_ = true;
+      if (!ProcessIdToSessionId(GetCurrentProcessId(), &session_) || !session_)
+        throw std::runtime_error("Unattended host requires an interactive Windows session");
+      std::string diagnostic;
+      shared_identity_ = SharedHostIdentity::AcquireHost(diagnostic, true);
+      if (!shared_identity_) throw std::runtime_error(diagnostic);
+      cache = shared_identity_->CachePath();
+      trusted = shared_identity_->TrustedDevicesPath();
+      logs = UnattendedLogPath();
+    }
+#endif
+    if (!unattended_host_) {
+      private_file::EnsureDirectory(cache);
+      private_file::EnsureDirectory(logs);
+      private_file::EnsureDirectory(options_.data_dir / "received-files");
+    }
     cache_path_ = Utf8(cache);
     dll_log_path_ = exec_log_path_ = Utf8(logs);
     config_center_ = std::make_unique<ConfigCenter>(Utf8(options_.data_dir / "config.ini"));
@@ -354,36 +442,71 @@ class HeadlessHost final : private GuiRuntime {
       if (config_center_->SetServerPort(options_.port) != 0 || config_center_->SetSelfHosted(true) != 0)
         throw std::runtime_error("Cannot configure signaling port");
     }
-    if (!IdConnectionsAllowed())
+    if (unattended_host_) {
+      if (config_center_->SetPrivacyScreen(false) != 0 ||
+          config_center_->SetSaveRemotePreviews(false) != 0)
+        throw std::runtime_error("Cannot configure unattended session settings");
+    } else if (!IdConnectionsAllowed()) {
       throw std::runtime_error("ID connections are disabled in config.ini");
+    }
 
-    InitializeTrustedDevices(cache / "trusted-devices");
+    InitializeTrustedDevices(trusted);
     if (!trusted_devices_) throw std::runtime_error("Cannot initialize the local device identity");
     settings_.Load();
     settings_.SelectHistoryServer();
     SyncPrivacyScreenSettings();
     devices_.Initialize();
-    clipboard_.Initialize(config_center_->IsClipboardSyncEnabled());
+    if (!unattended_host_) clipboard_.Initialize(config_center_->IsClipboardSyncEnabled());
+#ifdef _WIN32
+    if (unattended_host_) {
+      local_host_ = std::make_shared<LocalHostChannel>(true);
+      if ((!options_.server.empty() || options_.port) && SharedHostIdentity::Configured())
+        PublishSharedIdentity(true);
+    }
+#endif
     PublishStatus(true);
 
     try {
-      while (!stop_requested) {
+      while (!stop_requested
+#ifdef _WIN32
+             && (!stop_event || WaitForSingleObject(stop_event, 0) == WAIT_TIMEOUT)
+#endif
+      ) {
         HandleSessionCleanup();
         UpdatePassword();
+#ifdef _WIN32
+        if (unattended_host_) {
+          TickUnattendedLocalHost(
+              [this](const std::string& password) { return RequestLocalPassword(password); },
+              [this](bool reconnect) { ApplyUnattendedSettings(reconnect); },
+              [this] { StopUnattendedIdConnections(); });
+        }
+#endif
         const auto now = Clock::now();
-        if (!peer_ && !connection_peer_cleanup_.valid() && now >= next_connect_) {
+        if (IdConnectionsAllowed() && !peer_ && !connection_peer_cleanup_.valid() &&
+            now >= next_connect_) {
           next_connect_ = now + 1s;
           if (CreateConnectionPeer() != 0) CloseConnectionPeer();
         }
         TickControllerTrust();
         HandlePrivacy();
         HandleScreenLock();
+#ifdef _WIN32
+        if (unattended_host_) HandleWindowsServiceIntegration();
+#endif
         ProcessAutomationRequests();
         TickMicrophone();
         devices_.UpdateInteractions();
-        clipboard_.ApplyPendingRemoteText();
-        clipboard_.HandleLocalUpdate(ClipboardController::LocalUpdate::Poll);
+        if (!unattended_host_) {
+          clipboard_.ApplyPendingRemoteText();
+          clipboard_.HandleLocalUpdate(ClipboardController::LocalUpdate::Poll);
+        }
 #ifdef _WIN32
+        if (unattended_host_) ShareLocalCursorState();
+        if (heartbeat && now >= next_service_heartbeat_) {
+          SetEvent(heartbeat);
+          next_service_heartbeat_ = now + 1s;
+        }
         MSG message{};
         for (int count = 0; count < 64 && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE); ++count) {
           TranslateMessage(&message);
@@ -411,6 +534,9 @@ class HeadlessHost final : private GuiRuntime {
     BeginShutdown();
     while (!ShutdownDrained()) std::this_thread::sleep_for(16ms);
     remote_input_.Stop();
+#ifdef _WIN32
+    local_host_.reset();
+#endif
     keyboard_.ReleaseAllRemotePressedKeys("headless_host_exit");
     clipboard_.Shutdown();
     devices_.DestroyDevices();
@@ -419,6 +545,44 @@ class HeadlessHost final : private GuiRuntime {
     HandleScreenLock();
     PublishStatus(false);
   }
+
+#ifdef _WIN32
+  void StopUnattendedIdConnections() {
+    CloseConnectionPeer();
+    RetryFailedIdPeerCloses();
+    std::lock_guard lock(password_change_mutex_);
+    // Keep the pending change on disk for reconciliation when ID returns.
+    password_change_pending_ = password_change_result_ready_ = false;
+    credential_recovery_in_progress_ = credential_recovery_attempt_pending_ = false;
+    credential_recovery_action_ = CredentialRecoveryAction::Idle;
+    pending_password_change_request_id_.clear();
+  }
+
+  bool RequestLocalPassword(const std::string& password) {
+    if (!ValidPassword(password) || !peer_ || !signal_connected_) return false;
+    std::lock_guard lock(password_change_mutex_);
+    if (password_change_pending_ || credential_recovery_in_progress_) return false;
+    std::copy(password.begin(), password.end(), desired_password_.begin());
+    confirmed_ = false;
+    next_password_attempt_ = Clock::now();
+    return true;
+  }
+
+  void ApplyUnattendedSettings(bool reconnect) {
+    const bool changed_history = settings_.SelectHistoryServer();
+    settings_.ApplyPreviewPreference();
+    SyncPrivacyScreenSettings();
+    if (changed_history || (reconnect && !HasActiveSession())) CloseConnectionPeer();
+    else if (peer_) {
+      MiniRtcConnectionParams params{};
+      params.video_codec = config_center_->GetPreferredVideoCodec();
+      params.hardware_acceleration = true;
+      params.turn_mode = static_cast<MiniRtcTurnMode>(config_center_->GetTurnMode());
+      params.desktop_encoding_mode = config_center_->GetDesktopEncodingMode();
+      PeerUpdateConnectionParams(peer_, params);
+    }
+  }
+#endif
 
   void PublishStatus(bool running) {
     std::string identity = settings_.ActiveIdentity();
@@ -435,18 +599,33 @@ class HeadlessHost final : private GuiRuntime {
     status["deviceId"] = has_password ? identity.substr(0, 9) : "";
     status["hasPassword"] = has_password;
     status["passwordApplied"] = has_password && confirmed_ &&
-        (options_.password[0] == '\0' || std::string_view(identity).substr(10) == DesiredPassword());
+        (desired_password_[0] == '\0' || std::string_view(identity).substr(10) == DesiredPassword());
 #ifdef _WIN32
     status["pid"] = GetCurrentProcessId();
+    if (unattended_host_) status["unattendedService"] = true;
 #else
     status["pid"] = getpid();
 #endif
     const auto now = Clock::now();
+#ifdef _WIN32
+    if (unattended_host_ &&
+        (now >= next_private_status_ || connected != private_online_ || !running)) {
+      std::string diagnostic;
+      if (!WriteUnattendedStatus(identity, connected, session_, &diagnostic))
+        LOG_WARN("Cannot publish service heartbeat: {}", diagnostic);
+      private_online_ = connected;
+      next_private_status_ = now + 5s;
+    }
+#endif
     if (status == published_status_ && now < next_heartbeat_) return;
     try {
       auto snapshot = status;
       snapshot["updatedAt"] = Timestamp();
-      private_file::Write(options_.status_file, snapshot.dump() + "\n");
+#ifdef _WIN32
+      if (unattended_host_) private_file::WritePublicStatus(options_.status_file, snapshot.dump() + "\n");
+      else
+#endif
+        private_file::Write(options_.status_file, snapshot.dump() + "\n");
       published_status_ = std::move(status);
       next_heartbeat_ = now + 5s;
       status_error_ = false;
@@ -457,7 +636,7 @@ class HeadlessHost final : private GuiRuntime {
   }
 
   std::string_view DesiredPassword() const {
-    return {options_.password.data(), options_.password.size()};
+    return {desired_password_.data(), desired_password_.size()};
   }
 
   void SubmitPasswordChange(const std::string& id, std::string_view password, bool recovery) {
@@ -562,7 +741,7 @@ class HeadlessHost final : private GuiRuntime {
       credential_recovery_in_progress_ = credential_recovery_attempt_pending_ = false;
     }
 
-    if (options_.password[0] == '\0' || identity.substr(10) == DesiredPassword()) {
+    if (desired_password_[0] == '\0' || identity.substr(10) == DesiredPassword()) {
       confirmed_ = true;
     } else {
       confirmed_ = false;
@@ -579,6 +758,12 @@ class HeadlessHost final : private GuiRuntime {
   }
 
   const Options& options_;
+  std::array<char, 6> desired_password_;
+#ifdef _WIN32
+  DWORD session_ = 0;
+  bool private_online_ = false;
+  Clock::time_point next_service_heartbeat_{}, next_private_status_{};
+#endif
   bool confirmed_ = false, status_error_ = false;
   Clock::time_point next_connect_{}, next_password_attempt_{}, next_status_check_{}, next_heartbeat_{};
   Json published_status_;
@@ -595,6 +780,9 @@ int RunCommand(int argc, char** argv) {
                  "       [--password PASSWORD | --password-stdin | --password-file PATH]\n"
                  "       opl-crossdesk-host --status-json --data-dir PATH [--status-file PATH] [--include-secret]\n"
                  "       opl-crossdesk-host --version | --help\n";
+#ifdef _WIN32
+    std::cout << "       opl-crossdesk-host --unattended-host STOP_EVENT LIFETIME_MUTEX [host options]\n";
+#endif
     return 0;
   }
   Options options;
@@ -602,7 +790,31 @@ int RunCommand(int argc, char** argv) {
   ParseOptions(options, argc, argv);
   if (options.status_json) return ReadStatus(options);
 
-  InstallSignalHandlers();
+#ifdef _WIN32
+  const bool unattended = !options.stop_event.empty();
+  EventHandle stop_event(nullptr, CloseHandle), heartbeat(nullptr, CloseHandle);
+  ServiceLifetimeWatcher lifetime;
+  if (unattended) {
+    if (!IsLocalSystemProcess() || !RepairUnattendedDirectory(false) ||
+        (!IsUnattendedEnabled() && !SharedHostIdentity::GuiPresent()))
+      throw std::runtime_error("Unattended mode requires an authorized SYSTEM service");
+    stop_event.reset(OpenEventW(SYNCHRONIZE, FALSE, options.stop_event.c_str()));
+    if (!stop_event || !lifetime.Start(options.lifetime_mutex))
+      throw std::runtime_error("Cannot attach to the Windows service lifetime");
+    heartbeat.reset(OpenEventW(EVENT_MODIFY_STATE, FALSE,
+                               (options.stop_event + L".heartbeat").c_str()));
+    const auto default_status = options.data_dir / L"status.json";
+    if (!SameWindowsPath(options.status_file, default_status) &&
+        !unattended_detail::PreparePrivateDirectory(options.status_file.parent_path(), false))
+      throw std::runtime_error("The unattended status path requires a private machine directory");
+    if (SameWindowsPath(options.status_file, UnattendedDataPath() / L"status.json") ||
+        SameWindowsPath(options.status_file, options.data_dir / L"config.ini") ||
+        SameWindowsPath(options.status_file, options.data_dir / L"secure_cache_v3.enc") ||
+        SameWindowsPath(options.status_file, options.data_dir / L"cache" / L"secure_cache_v3.enc"))
+      throw std::invalid_argument("Status path overlaps unattended host state");
+  } else
+#endif
+    InstallSignalHandlers();
   if (options.password_stdin) ReadPassword(options, std::cin);
   if (!options.password_file.empty()) {
     std::ifstream input(options.password_file, std::ios::binary);
@@ -613,33 +825,43 @@ int RunCommand(int argc, char** argv) {
 #ifndef _WIN32
   umask(0077);
 #endif
-  private_file::EnsureDirectory(options.data_dir);
-  DataDirectoryLock lock(options.data_dir / ".host.lock");
-  InitLogger(Utf8(options.data_dir / "logs"), "opl-crossdesk-host");
+  std::unique_ptr<DataDirectoryLock> lock;
+  auto logs = options.data_dir / "logs";
 #ifdef _WIN32
-  if (!SetEnvironmentVariableW(L"OPL_CROSSDESK_HOST_DATA_DIR", options.data_dir.c_str()))
+  if (unattended) {
+    logs = UnattendedLogPath();
+    if (logs.empty()) throw std::runtime_error("Cannot resolve unattended log directory");
+  } else
+#endif
+  {
+    private_file::EnsureDirectory(options.data_dir);
+    lock = std::make_unique<DataDirectoryLock>(options.data_dir / ".host.lock");
+  }
+  InitLogger(Utf8(logs), "opl-crossdesk-host");
+#ifdef _WIN32
+  if (!SetEnvironmentVariableW(L"OPL_CROSSDESK_HOST_DATA_DIR",
+                               unattended ? nullptr : options.data_dir.c_str()))
     throw std::runtime_error("Cannot set the WGC log directory");
   ScopedWinRtApartment apartment;
   if (!apartment.ready()) throw std::runtime_error("Cannot initialize Windows Runtime");
 #endif
   SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
-  if (!SDL_Init(SDL_INIT_EVENTS | SDL_INIT_AUDIO))
+  SDL_InitFlags sdl_flags = SDL_INIT_EVENTS;
+#ifdef _WIN32
+  if (!unattended)
+#endif
+    sdl_flags |= SDL_INIT_AUDIO;
+  if (!SDL_Init(sdl_flags))
     throw std::runtime_error("Cannot initialize SDL events and audio");
   struct SdlLifetime { ~SdlLifetime() { SDL_Quit(); } } sdl;
-  return HeadlessHost(options).Run();
+  return HeadlessHost(options).Run(
+#ifdef _WIN32
+      stop_event.get(), heartbeat.get()
+#endif
+  );
 }
 }  // namespace
 
-#ifdef _WIN32
-bool GuiRuntime::SendLocalHostCommand(nlohmann::json) {
-  return false;
-}
-
-bool GuiRuntime::ForwardUserSessionData(const std::string&, const std::string&,
-                                        const char*, size_t, bool) {
-  return false;
-}
-#endif
 }  // namespace crossdesk
 
 int main(int argc, char** argv) {
