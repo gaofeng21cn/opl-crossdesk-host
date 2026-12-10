@@ -23,7 +23,7 @@ jobs:
       matrix:
         include:
           - platform: macos-arm64
-            runner: macos-26
+            runner: macos-15-intel
             xmake_plat: macosx
             xmake_arch: arm64
           - platform: macos-x64
@@ -112,6 +112,7 @@ jobs:
           import json
           import os
           from pathlib import Path
+          import platform as platform_mod
           import subprocess
           import tarfile
           import tempfile
@@ -122,17 +123,27 @@ jobs:
           name = "opl-crossdesk-host.exe" if windows else "opl-crossdesk-host"
           binary, = Path("build").rglob(name)
           binary = binary.resolve()
-          version = subprocess.check_output([binary, "--version"], text=True).strip()
-          assert version
-          print(version)
-          with tempfile.TemporaryDirectory() as temp:
-              status = json.loads(subprocess.check_output(
-                  [binary, "--status-json", "--data-dir", temp], text=True
-              ))
-              assert status["ok"] and status["version"] == version
-              assert not status["running"] and not status["connected"]
-              assert "password" not in status and not list(Path(temp).iterdir())
-              print(json.dumps(status))
+          if not windows and platform_mod.machine() != os.environ["HOST_ARCH"]:
+              subprocess.run(
+                  ["/usr/bin/lipo", str(binary), "-verify_arch", os.environ["HOST_ARCH"]],
+                  check=True,
+              )
+              load_commands = subprocess.check_output(
+                  ["/usr/bin/otool", "-l", str(binary)], text=True
+              )
+              assert any(line.split() == ["minos", "14.0"] for line in load_commands.splitlines())
+          else:
+              version = subprocess.check_output([binary, "--version"], text=True).strip()
+              assert version
+              print(version)
+              with tempfile.TemporaryDirectory() as temp:
+                  status = json.loads(subprocess.check_output(
+                      [binary, "--status-json", "--data-dir", temp], text=True
+                  ))
+                  assert status["ok"] and status["version"] == version
+                  assert not status["running"] and not status["connected"]
+                  assert "password" not in status and not list(Path(temp).iterdir())
+                  print(json.dumps(status))
 
           output = Path("artifacts")
           output.mkdir()
