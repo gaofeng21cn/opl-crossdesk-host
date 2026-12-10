@@ -1,16 +1,6 @@
 name: Build and Release
 
 on:
-  push:
-    branches:
-      - "**"
-      - "!ci/linux-build-image"
-    tags:
-      - "*"
-      - "!ios-v*"
-      - "!android-v*"
-      - "!cli-v*"
-      - "!mcp-v*"
   workflow_dispatch:
     inputs:
       desktop_version:
@@ -168,7 +158,7 @@ jobs:
         run: |
           # Verbose mode serializes dependency installs in Xmake 3.1.1, avoiding
           # meson/meson~host self-test directory races and preserving full errors.
-          xmake f -v --CROSSDESK_VERSION=${LEGAL_VERSION} --USE_CUDA=true --USE_WAYLAND=true \
+          xmake f --CROSSDESK_BUILD_DESKTOP=true --CROSSDESK_BUILD_HEADLESS_HOST=false -v --CROSSDESK_VERSION=${LEGAL_VERSION} --USE_CUDA=true --USE_WAYLAND=true \
             --cc=gcc-10 --cxx=g++-10 --root -y
           xmake b -vy --root crossdesk
 
@@ -305,7 +295,7 @@ jobs:
 
       - name: Build CrossDesk
         run: |
-          xmake f --target_minver=${MACOSX_DEPLOYMENT_TARGET} --CROSSDESK_VERSION=${VERSION_NUM} --USE_CUDA=false -vyD
+          xmake f --CROSSDESK_BUILD_DESKTOP=true --CROSSDESK_BUILD_HEADLESS_HOST=false --target_minver=${MACOSX_DEPLOYMENT_TARGET} --CROSSDESK_VERSION=${VERSION_NUM} --USE_CUDA=false -vyD
           xmake b -vy crossdesk
 
       - name: Import Developer ID certificates and notarization credentials
@@ -476,7 +466,7 @@ jobs:
       - name: Build and package Windows installer
         shell: pwsh
         run: |
-          xmake f -v -p windows -a $env:WINDOWS_ARCH -m release --CROSSDESK_VERSION=$env:VERSION_NUM --CROSSDESK_PORTABLE=false --USE_CUDA=$env:USE_CUDA -y
+          xmake f --CROSSDESK_BUILD_DESKTOP=true --CROSSDESK_BUILD_HEADLESS_HOST=false -v -p windows -a $env:WINDOWS_ARCH -m release --CROSSDESK_VERSION=$env:VERSION_NUM --CROSSDESK_PORTABLE=false --USE_CUDA=$env:USE_CUDA -y
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           xmake b -vy crossdesk
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -532,7 +522,7 @@ jobs:
       - name: Build and package Windows portable ZIP
         shell: pwsh
         run: |
-          xmake f -v -p windows -a $env:WINDOWS_ARCH -m release --CROSSDESK_VERSION=$env:VERSION_NUM --CROSSDESK_PORTABLE=true --USE_CUDA=$env:USE_CUDA -y
+          xmake f --CROSSDESK_BUILD_DESKTOP=true --CROSSDESK_BUILD_HEADLESS_HOST=false -v -p windows -a $env:WINDOWS_ARCH -m release --CROSSDESK_VERSION=$env:VERSION_NUM --CROSSDESK_PORTABLE=true --USE_CUDA=$env:USE_CUDA -y
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           xmake b -vy crossdesk
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

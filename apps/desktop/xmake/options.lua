@@ -1,4 +1,4 @@
-function setup_options_and_dependencies(enable_dependencies)
+function setup_options_and_dependencies(build_desktop, build_headless_host)
     option("CROSSDESK_UPDATE_PUBLIC_KEY")
         set_showmenu(true)
         set_description("Ed25519 public key (64 lowercase hex characters); empty disables automatic installation")
@@ -35,7 +35,7 @@ function setup_options_and_dependencies(enable_dependencies)
     option_end()
 
     -- Keep options discoverable when switching back from a CLI-only build.
-    if enable_dependencies == false then
+    if not build_desktop and not build_headless_host then
         return
     end
 
@@ -58,7 +58,6 @@ function setup_options_and_dependencies(enable_dependencies)
     add_requireconfs("**.openssl", "**.openssl3",
         {version = "3.3.2", system = false, override = true})
     add_requires("spdlog 1.14.1", {system = false})
-    add_requires("slint 1.17.1", {configs = {shared = true}})
     if is_plat("linux") then
         add_requires("crossdesk_sdl3 3.2.26", {alias = "libsdl3", system = false,
             configs = {shared = false}})
@@ -66,8 +65,11 @@ function setup_options_and_dependencies(enable_dependencies)
         add_requires("libsdl3 3.2.26", {configs = {shared = false}})
     end
     add_requires("openssl3 3.3.2", {system = false})
-    -- cpp-httplib dropped 32-bit targets in 0.23.
-    local httplib_version = is_plat("windows") and is_arch("x86") and "v0.22.0" or "v0.26.0"
-    add_requires("cpp-httplib " .. httplib_version, {configs = {ssl = true}})
-    add_requires("tinyfiledialogs 3.15.1")
+    if build_desktop then
+        add_requires("slint 1.17.1", {configs = {shared = true}})
+        -- cpp-httplib dropped 32-bit targets in 0.23.
+        local httplib_version = is_plat("windows") and is_arch("x86") and "v0.22.0" or "v0.26.0"
+        add_requires("cpp-httplib " .. httplib_version, {configs = {ssl = true}})
+        add_requires("tinyfiledialogs 3.15.1")
+    end
 end

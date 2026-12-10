@@ -14,7 +14,10 @@ namespace crossdesk {
 
 class PathManager {
  public:
-  explicit PathManager(const std::string& app_name);
+  explicit PathManager(const std::string& app_name,
+                       std::filesystem::path data_root = {});
+
+  const std::filesystem::path& DataRoot() const { return data_root_; }
 
   std::filesystem::path GetConfigPath();
 
@@ -26,6 +29,7 @@ class PathManager {
 
  private:
   std::string app_name_;
+  std::filesystem::path data_root_;
 };
 }  // namespace crossdesk
 #endif

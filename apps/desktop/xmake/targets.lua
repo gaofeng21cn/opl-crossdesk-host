@@ -1,4 +1,4 @@
-function setup_targets()
+function setup_targets(build_desktop, build_headless_host)
     local crossdesk_version = get_config("CROSSDESK_VERSION") or "0.0.0"
     local version_define = "CROSSDESK_VERSION=\"" .. crossdesk_version .. "\""
     local windows_resource_defines = {
@@ -272,6 +272,7 @@ function setup_targets()
         add_includedirs("apps/desktop/src/platform/windows/service")
         add_files("apps/desktop/tests/windows_sas_guard_test.cpp")
 
+    if build_desktop then
     target("crossdesk_ui")
         set_kind("static")
         set_languages("c++20")
@@ -300,6 +301,7 @@ function setup_targets()
             "apps/desktop/src/gui/assets/localization")
         add_files("apps/desktop/tests/slint_ui_smoke_test.cpp")
         add_rules("crossdesk.slint_runtime")
+    end
 
     if is_os("linux") then
         target("linux_x11_capture_recovery_test")
@@ -325,6 +327,7 @@ function setup_targets()
                 "apps/desktop/src/platform/linux/gui/cuda_graphics.cpp")
     end
 
+    if build_desktop then
     target("slint_stream_render_test")
         set_kind("binary")
         set_languages("c++20")
@@ -370,6 +373,7 @@ function setup_targets()
         set_default(false)
         add_deps("version_checker")
         add_files("apps/desktop/tests/update_checker_test.cpp")
+    end
 
     target("privacy")
         set_kind("object")
@@ -625,6 +629,7 @@ function setup_targets()
         add_includedirs("apps/desktop/src/gui/assets/localization",
             "apps/desktop/src/gui/assets/fonts", {public = true})
 
+    if build_desktop then
     target("updater_core")
         set_kind("static")
         add_packages("cpp-httplib", "openssl3", "nlohmann_json")
@@ -679,6 +684,7 @@ function setup_targets()
             add_defines("CPPHTTPLIB_USE_CERTS_FROM_MACOSX_KEYCHAIN")
             add_frameworks("Security", "CoreFoundation")
         end
+    end
 
     target("tools")
         set_kind("object")
@@ -705,6 +711,7 @@ function setup_targets()
         add_includedirs("apps/desktop/src", "apps/desktop/src/tools", {public = true})
         add_includedirs("libs/controller/include", {public = true})
 
+    if build_desktop then
     target("gui")
         set_kind("object")
         add_rules("crossdesk.about_resources")
@@ -805,6 +812,7 @@ function setup_targets()
                 "apps/desktop/src/platform/linux/gui/tray",
                 "apps/desktop/src/platform/linux/common")
         end
+    end
 
     if is_os("windows") then
         target("windows_hdr_capture")
@@ -831,6 +839,7 @@ function setup_targets()
                 "apps/desktop/src/platform/windows/screen_capturer",
                 "deps/submodules/minirtc/src/api")
 
+        if build_desktop then
         target("crossdesk_service")
             set_kind("binary")
             add_packages("nlohmann_json")
@@ -864,8 +873,10 @@ function setup_targets()
             add_includedirs("apps/desktop/src/platform/windows/input",
                 "apps/desktop/src/platform/common/input")
             add_includedirs("libs/wire/include")
+        end
     end
 
+    if build_desktop then
     target("crossdesk")
         set_kind("binary")
         add_deps("rd_log", "desktop_common", "gui", "single_instance")
@@ -908,4 +919,9 @@ function setup_targets()
         elseif is_os("windows") then
             after_build(copy_usbmmidd_package)
         end
+    end
+
+    if build_headless_host then
+        setup_headless_host_target(version_define)
+    end
 end

@@ -1,8 +1,6 @@
 name: Update version.json from Release
 
 on:
-  release:
-    types: [published, edited]
   workflow_dispatch:
     inputs:
       source_tag:

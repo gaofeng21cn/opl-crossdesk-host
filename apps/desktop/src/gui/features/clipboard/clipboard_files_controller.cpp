@@ -119,7 +119,8 @@ void ClipboardController::SetFileSupport(const std::string& remote, PeerEventHan
               file_progress_->transfer = progress;
             }
             file_progress_session_ = weak;
-          });
+          }, owner_.path_manager_->DataRoot().empty()
+              ? std::filesystem::path{} : owner_.path_manager_->GetCachePath());
       slot = std::move(session);
     }
   }

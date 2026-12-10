@@ -1,8 +1,6 @@
 name: Publish MCP to npm
 
 on:
-  push:
-    tags: ["mcp-v*"]
   workflow_dispatch:
     inputs:
       dry_run:
