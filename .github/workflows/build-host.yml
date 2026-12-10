@@ -23,7 +23,7 @@ jobs:
       matrix:
         include:
           - platform: macos-arm64
-            runner: macos-15-intel
+            runner: macos-15
             xmake_plat: macosx
             xmake_arch: arm64
           - platform: macos-x64
