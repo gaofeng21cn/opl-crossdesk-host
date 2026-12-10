@@ -2,7 +2,7 @@ name: Build CrossDesk Host
 
 on:
   push:
-    branches: ["**"]
+    branches: [dev, main]
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
@@ -24,17 +24,23 @@ jobs:
         include:
           - platform: macos-arm64
             runner: macos-15
+            xmake_plat: macosx
             xmake_arch: arm64
           - platform: macos-x64
             runner: macos-15-intel
+            xmake_plat: macosx
             xmake_arch: x86_64
           - platform: windows-x64
             runner: windows-2022
+            xmake_plat: windows
             xmake_arch: x64
     env:
+      HOST_PLAT: ${{ matrix.xmake_plat }}
       HOST_ARCH: ${{ matrix.xmake_arch }}
       HOST_PLATFORM: ${{ matrix.platform }}
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
       RELEASE_TAG: ${{ inputs.release_tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
+      XMAKE_GLOBALDIR: ${{ startsWith(matrix.platform, 'windows') && 'D:\xmake_global' || '' }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -43,7 +49,25 @@ jobs:
       - uses: ./.github/actions/ensure-xmake
         with:
           minimum-version: "3.1.1"
-      - name: Configure and build
+          cache-key: ${{ matrix.platform }}
+      - name: Cache xmake packages (macOS)
+        if: "!startsWith(matrix.platform, 'windows')"
+        uses: actions/cache@v5
+        with:
+          path: ~/.xmake/packages
+          key: "${{ runner.os }}-xmake-host-${{ matrix.platform }}-${{ hashFiles('xmake.lua', 'apps/desktop/xmake/*.lua') }}-${{ github.run_id }}"
+          restore-keys: |
+            ${{ runner.os }}-xmake-host-${{ matrix.platform }}-
+      - name: Cache xmake packages (Windows)
+        if: "startsWith(matrix.platform, 'windows')"
+        uses: actions/cache@v5
+        with:
+          path: D:\xmake_global\.xmake\packages
+          key: "${{ runner.os }}-xmake-host-${{ matrix.platform }}-${{ hashFiles('xmake.lua', 'apps/desktop/xmake/*.lua') }}-${{ github.run_id }}"
+          restore-keys: |
+            ${{ runner.os }}-xmake-host-${{ matrix.platform }}-
+      - name: Configure and build (macOS)
+        if: "!startsWith(matrix.platform, 'windows')"
         shell: bash
         run: |
           args=()
@@ -54,9 +78,32 @@ jobs:
             fi
             args+=("--CROSSDESK_VERSION=$RELEASE_TAG")
           fi
-          xmake f -a "$HOST_ARCH" -m release --CROSSDESK_BUILD_HEADLESS_HOST=true \
-            --CROSSDESK_BUILD_DESKTOP=false --USE_CUDA=false -y "${args[@]}"
+          xmake g --theme=plain
+          xmake repo -u
+          xmake f -p "$HOST_PLAT" -a "$HOST_ARCH" -m release --CROSSDESK_BUILD_HEADLESS_HOST=true \
+            --CROSSDESK_BUILD_DESKTOP=false --target_minver="${MACOSX_DEPLOYMENT_TARGET}" --USE_CUDA=false -y "${args[@]}"
           xmake b -v opl_crossdesk_host
+      - name: Configure and build (Windows)
+        if: "startsWith(matrix.platform, 'windows')"
+        shell: pwsh
+        run: |
+          $argsList = @()
+          if ($env:RELEASE_TAG) {
+            if ($env:RELEASE_TAG -notmatch '^v[A-Za-z0-9][A-Za-z0-9._-]*$') {
+              Write-Error "Release tag must start with v and contain only letters, digits, dots, underscores or hyphens"
+              exit 1
+            }
+            $argsList += "--CROSSDESK_VERSION=$($env:RELEASE_TAG)"
+          }
+          xmake g --theme=plain
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          xmake repo -u
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          xmake f -p $env:HOST_PLAT -a $env:HOST_ARCH -m release --CROSSDESK_BUILD_HEADLESS_HOST=true `
+            --CROSSDESK_BUILD_DESKTOP=false --CROSSDESK_PORTABLE=false --USE_CUDA=false -y @argsList
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          xmake b -v opl_crossdesk_host
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Smoke test and package
         shell: python
         run: |
@@ -92,7 +139,9 @@ jobs:
               archive = output / f"opl-crossdesk-host-{platform}.zip"
               with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as zip_file:
                   zip_file.write(binary, name)
-                  zip_file.write(binary.with_name("wgc_plugin.dll"), "wgc_plugin.dll")
+                  wgc = binary.with_name("wgc_plugin.dll")
+                  if wgc.is_file():
+                      zip_file.write(wgc, "wgc_plugin.dll")
           else:
               archive = output / f"opl-crossdesk-host-{platform}.tar.gz"
               with tarfile.open(archive, "w:gz") as tar:
