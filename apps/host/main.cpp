@@ -629,6 +629,17 @@ int RunCommand(int argc, char** argv) {
   return HeadlessHost(options).Run();
 }
 }  // namespace
+
+#ifdef _WIN32
+bool GuiRuntime::SendLocalHostCommand(nlohmann::json) {
+  return false;
+}
+
+bool GuiRuntime::ForwardUserSessionData(const std::string&, const std::string&,
+                                        const char*, size_t, bool) {
+  return false;
+}
+#endif
 }  // namespace crossdesk
 
 int main(int argc, char** argv) {

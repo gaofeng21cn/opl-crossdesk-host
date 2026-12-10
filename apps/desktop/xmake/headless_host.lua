@@ -21,6 +21,7 @@ function setup_headless_host_target(version_define)
             "apps/desktop/src/gui/features/devices/*.cpp",
             "apps/desktop/src/gui/features/input/*.cpp",
             "apps/desktop/src/gui/features/file_transfer/file_transfer_manager.cpp",
+            "apps/desktop/src/gui/features/gallery/gallery_storage.cpp",
             "apps/desktop/src/gui/features/settings/*.cpp",
             "apps/desktop/src/platform/common/gui/service_status_runtime.cpp")
         if is_plat("windows") then
@@ -36,7 +37,8 @@ function setup_headless_host_target(version_define)
                 "apps/desktop/src/platform/windows/service/autostart_state.cpp",
                 "apps/desktop/src/platform/windows/service/local_host_channel.cpp",
                 "apps/desktop/src/platform/windows/service/service_host.cpp",
-                "apps/desktop/src/platform/windows/service/rdp_session_handoff.cpp")
+                "apps/desktop/src/platform/windows/service/rdp_session_handoff.cpp",
+                "apps/desktop/src/platform/windows/single_instance.cpp")
             add_syslinks("Wtsapi32", "Shell32", "Ole32", "Comctl32", "Iphlpapi",
                 "Ws2_32", "Advapi32", "Userenv", "RuntimeObject")
         elseif is_plat("macosx") then
