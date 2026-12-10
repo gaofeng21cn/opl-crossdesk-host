@@ -140,7 +140,8 @@ void GuiRuntime::PublishLocalHostStatus() {
 
 void GuiRuntime::TickUnattendedLocalHost(
     const std::function<bool(const std::string&)>& request_password,
-    const std::function<void(bool)>& apply_settings) {
+    const std::function<void(bool)>& apply_settings,
+    const std::function<void()>& stop_id_connections) {
   if (!local_host_) return;
   const auto error = [this](const std::string& message) {
     local_host_->Send({{"op", "error"}, {"message", message}});
@@ -261,7 +262,7 @@ void GuiRuntime::TickUnattendedLocalHost(
             continue;
           }
           config_center_->UsePersistedHostIpPolicy(only);
-          if (only) StopIdConnections();
+          if (only) stop_id_connections();
           local_host_profile_dirty_ = true;
         }
         PublishLocalHostStatus();

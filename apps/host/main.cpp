@@ -478,7 +478,8 @@ class HeadlessHost final : private GuiRuntime {
         if (unattended_host_) {
           TickUnattendedLocalHost(
               [this](const std::string& password) { return RequestLocalPassword(password); },
-              [this](bool reconnect) { ApplyUnattendedSettings(reconnect); });
+              [this](bool reconnect) { ApplyUnattendedSettings(reconnect); },
+              [this] { StopUnattendedIdConnections(); });
         }
 #endif
         const auto now = Clock::now();
@@ -546,6 +547,17 @@ class HeadlessHost final : private GuiRuntime {
   }
 
 #ifdef _WIN32
+  void StopUnattendedIdConnections() {
+    CloseConnectionPeer();
+    RetryFailedIdPeerCloses();
+    std::lock_guard lock(password_change_mutex_);
+    // Keep the pending change on disk for reconciliation when ID returns.
+    password_change_pending_ = password_change_result_ready_ = false;
+    credential_recovery_in_progress_ = credential_recovery_attempt_pending_ = false;
+    credential_recovery_action_ = CredentialRecoveryAction::Idle;
+    pending_password_change_request_id_.clear();
+  }
+
   bool RequestLocalPassword(const std::string& password) {
     if (!ValidPassword(password) || !peer_ || !signal_connected_) return false;
     std::lock_guard lock(password_change_mutex_);

@@ -315,7 +315,8 @@ class GuiRuntime : protected gui_detail::GuiState {
   static TrustedDevices::Device ReadLocalHostDevice(const nlohmann::json& message);
   void TickUnattendedLocalHost(
       const std::function<bool(const std::string&)>& request_password,
-      const std::function<void(bool)>& apply_settings);
+      const std::function<void(bool)>& apply_settings,
+      const std::function<void()>& stop_id_connections);
   bool SendLocalHostCommand(nlohmann::json message);
 #endif
   bool UserSessionFeaturesAvailable() const {

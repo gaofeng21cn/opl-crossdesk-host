@@ -45,7 +45,8 @@ void GuiApplication::TickLocalHost() {
   if (unattended_host_) {
     TickUnattendedLocalHost(
         [this](const std::string& password) { return RequestPasswordChange(password); },
-        [this](bool reconnect) { ApplySettingsFromConfig(reconnect); });
+        [this](bool reconnect) { ApplySettingsFromConfig(reconnect); },
+        [this] { StopIdConnections(); });
     if (show_offline_warning_window_) {
       SendLocalHostCommand({{"op", "error"}, {"message", offline_warning_text_}});
       show_offline_warning_window_ = false;
