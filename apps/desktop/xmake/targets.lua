@@ -872,7 +872,7 @@ function setup_targets(build_desktop, build_headless_host)
             add_files("apps/desktop/src/platform/windows/virtual_display/usbmmidd_virtual_display.cpp")
             add_files("apps/desktop/resources/windows/crossdesk_session_helper.rc",
                 {defines = windows_resource_defines})
-            add_includedirs("apps/desktop/src/common",
+            add_includedirs("apps/desktop/src", "apps/desktop/src/common",
                   "apps/desktop/src/screen_capturer", "deps/submodules/minirtc/src/api",
                 "apps/desktop/src/platform/windows/service",
                 "apps/desktop/src/platform/windows/screen_capturer",
