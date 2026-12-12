@@ -1315,8 +1315,10 @@ void CrossDeskServiceHost::StopUnattendedHost() {
       WaitForSingleObject(unattended_process_, 0) == WAIT_TIMEOUT)
     TerminateProcess(unattended_process_, ERROR_PROCESS_ABORTED);
   if (unattended_process_) {
-    // Do not start another instance until the previous identity has exited.
-    WaitForSingleObject(unattended_process_, INFINITE);
+    // Bound post-TerminateProcess wait so a wedged kernel handle cannot hang ServiceMain indefinitely.
+    if (WaitForSingleObject(unattended_process_, 5000) == WAIT_TIMEOUT) {
+      LOG_WARN("Unattended host handle did not signal exit within 5000ms after TerminateProcess");
+    }
     CloseHandle(unattended_process_);
   }
   if (unattended_heartbeat_) CloseHandle(unattended_heartbeat_);

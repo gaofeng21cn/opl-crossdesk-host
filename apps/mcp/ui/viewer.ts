@@ -791,20 +791,37 @@ async function poll() {
   } catch (error) { showError(error); }
   finally { polling = false; }
 }
+let pollTimer: ReturnType<typeof setInterval> | undefined;
+function stopPollTimer() {
+  if (pollTimer !== undefined) {
+    clearInterval(pollTimer);
+    pollTimer = undefined;
+  }
+}
+function startPollTimer() {
+  if (document.hidden || pollTimer !== undefined) return;
+  pollTimer = setInterval(() => {
+    void poll();
+  }, 1000);
+}
 document.addEventListener("visibilitychange", () => {
-  if (document.hidden) void closePreview();
-  else void poll();
+  if (document.hidden) {
+    stopPollTimer();
+    void closePreview();
+  } else {
+    startPollTimer();
+    void poll();
+  }
 });
 window.addEventListener("pagehide", () => {
+  stopPollTimer();
   element<HTMLDialogElement>("unlock-dialog").close();
   hideUnlockToast();
   input("unlock-password").value = "";
   input("saved-unlock-password").value = "";
   void closePreview();
 });
-setInterval(() => {
-  void poll();
-}, 1000);
+startPollTimer();
 async function ready(next: Data) {
   if (
     started &&

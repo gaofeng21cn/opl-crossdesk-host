@@ -17,6 +17,15 @@ import { DeviceStore, type Device } from "./store.js";
 import { nativeBinary, NativeClient } from "./native.js";
 import { displayEnvironment } from "./environment.js";
 
+export function computeRecoveryBackoffMs(
+  attempt: number,
+  random: () => number = Math.random,
+): number {
+  const baseMs = Math.min(500 * 3 ** Math.max(0, attempt - 1), 5000);
+  const sample = Math.min(1, Math.max(0, Number(random()) || 0));
+  return Math.max(125, Math.round(baseMs * (0.75 + 0.25 * sample)));
+}
+
 // Keep the public error categories while exposing only known native reasons.
 const connectionErrors = new Map<string, string>([
   ["incorrect_password", "AUTH_FAILED"],
@@ -311,7 +320,7 @@ export class Sessions {
     for (let attempt = 1; attempt <= s.recoveryAttempts && Date.now() < deadline; attempt++) {
       s.recoveryAttempt = attempt;
       try {
-        await delay(Math.min(500 * 3 ** (attempt - 1), 5000), undefined, { signal });
+        await delay(computeRecoveryBackoffMs(attempt), undefined, { signal });
         if (!s.recoveryEnabled || this.closing || signal.aborted) throw new Failure("CANCELLED");
         const device = await this.store.device(s.device.alias);
         if (device.device_id !== s.device.device_id || device.server !== s.device.server || device.port !== s.device.port)
