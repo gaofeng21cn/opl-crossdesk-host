@@ -21,11 +21,11 @@ jobs:
             target: darwin-x64
             plat: macosx
             arch: x86_64
-          - runner: ubuntu-22.04
+          - runner: ubuntu-24.04
             target: linux-x64
             plat: linux
             arch: x86_64
-          - runner: ubuntu-22.04-arm
+          - runner: ubuntu-24.04-arm
             target: linux-arm64
             plat: linux
             arch: arm64
@@ -38,14 +38,14 @@ jobs:
     env:
       XMAKE_VERSION: "3.1.1"
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           package-manager-cache: false
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
       - name: Check shared CLI and MCP version
@@ -114,7 +114,7 @@ jobs:
       # same toolchain, build settings and local recipes/patches.
       - name: Restore native dependencies
         id: native-cache
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.XMAKE_PKG_INSTALLDIR }}
           key: ${{ steps.dependency-key.outputs.key }}
@@ -125,7 +125,7 @@ jobs:
       # so failures in those later steps do not discard successfully installed dependencies.
       - name: Save native dependencies
         if: steps.native-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.XMAKE_PKG_INSTALLDIR }}
           key: ${{ steps.native-cache.outputs.cache-primary-key }}
@@ -138,11 +138,12 @@ jobs:
         run: xmake run crossdesk-cli doctor --json
       - name: Package native program and npm entry
         run: npm --prefix apps/cli run pack:npm
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: npm-${{ matrix.target }}
           path: build/npm/*.tgz
           if-no-files-found: error
+          retention-days: 14
       - name: Build MCP and DSH plugin
         shell: bash
         run: |
@@ -164,8 +165,9 @@ jobs:
             native_package_dir=$(cygpath -m "$native_package_dir")
           fi
           npm --prefix apps/mcp run pack:npm -- --native-package-dir "$native_package_dir"
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: crossdesk-mcp-${{ matrix.target }}
           path: build/npm-mcp/*.tgz
           if-no-files-found: error
+          retention-days: 14
