@@ -95,7 +95,7 @@ jobs:
           fi
 
       - name: Checkout code
-        uses: actions/checkout@v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           ref: ${{ inputs.source_tag || github.ref }}
@@ -145,7 +145,7 @@ jobs:
 
       - name: Set up Python
         id: python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
           cache: pip
@@ -191,7 +191,7 @@ jobs:
       # Keep recipe/patch and toolchain changes outside the fallback boundary.
       - name: Restore native dependencies
         id: native-cache
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/ios/.xmake/packages
           key: ${{ steps.native-cache-key.outputs.key }}
@@ -220,7 +220,7 @@ jobs:
 
       - name: Save native dependencies
         if: steps.native-cache-key.outputs.incremental == 'true' && steps.native-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/ios/.xmake/packages
           key: ${{ steps.native-cache.outputs.cache-primary-key }}
@@ -256,7 +256,7 @@ jobs:
 
       - name: Save legacy native dependencies
         if: steps.native-cache-key.outputs.incremental != 'true' && steps.native-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: apps/ios/.xmake/packages
           key: ${{ steps.native-cache.outputs.cache-primary-key }}
@@ -282,7 +282,7 @@ jobs:
 
       - name: Upload iOS build diagnostics
         if: ${{ failure() || cancelled() }}
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ios-build-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -293,7 +293,7 @@ jobs:
             ~/.xmake/cache/packages/**/meson-logs/meson-log.txt
           include-hidden-files: true
           if-no-files-found: ignore
-
+          retention-days: 14
       - name: Verify CrossDesk Mobile
         shell: bash
         run: |
@@ -349,8 +349,9 @@ jobs:
           echo "PACKAGE_FILE=${PACKAGE_FILE}" >> "${GITHUB_ENV}"
 
       - name: Upload build artifact
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: crossdesk-ios-arm64-unsigned-${{ env.VERSION_NUM }}
           path: ${{ env.PACKAGE_FILE }}
           if-no-files-found: error
+          retention-days: 14

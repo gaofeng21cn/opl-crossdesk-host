@@ -40,7 +40,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
     # Resolve the date once for every desktop build and the release job.
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Check shared client version
         run: python3 scripts/version.py check client
       - name: Resolve desktop version
@@ -118,7 +118,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
 
@@ -203,14 +203,14 @@ jobs:
           done
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: crossdesk-linux-${{ matrix.arch }}-${{ env.LEGAL_VERSION }}
           # A single relative directory avoids container translation of multiline
           # absolute paths and keeps both package filenames at the artifact root.
           path: linux-artifacts/
           if-no-files-found: error
-
+          retention-days: 14
   # macOS
   build-macos:
     name: Build on macOS
@@ -272,7 +272,7 @@ jobs:
           fi
 
       - name: Cache xmake dependencies
-        uses: actions/cache@v5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.xmake/packages
           key: "${{ runner.os }}-xmake-deps-${{ matrix.cache-key }}-${{ github.run_id }}"
@@ -280,7 +280,7 @@ jobs:
             ${{ runner.os }}-xmake-deps-${{ matrix.cache-key }}-
 
       - name: Checkout code
-        uses: actions/checkout@v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Initialize submodules
         run: git submodule update --init --recursive
@@ -348,7 +348,7 @@ jobs:
 
       - name: Upload macOS notarization diagnostics
         if: always() && env.MACOS_SIGNING_REQUIRED == 'true'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos-notarization-${{ matrix.arch }}-${{ env.VERSION_NUM }}
           path: crossdesk-macos-${{ matrix.arch }}-${{ env.VERSION_NUM }}.pkg.notary*.json
@@ -357,7 +357,7 @@ jobs:
 
       - name: Preserve signed installer after notarization failure
         if: failure() && env.MACOS_SIGNING_REQUIRED == 'true' && steps.macos_package.outcome == 'success'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: macos-pending-notarization-${{ matrix.arch }}-${{ env.VERSION_NUM }}
           path: crossdesk-macos-${{ matrix.arch }}-${{ env.VERSION_NUM }}.pkg
@@ -365,12 +365,12 @@ jobs:
           retention-days: 14
 
       - name: Upload build artifacts
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: crossdesk-macos-${{ matrix.arch }}-${{ env.VERSION_NUM }}
           path: crossdesk-macos-${{ matrix.arch }}-${{ env.VERSION_NUM }}.pkg
           if-no-files-found: error
-
+          retention-days: 14
       - name: Move files to release dir
         run: |
           mkdir -p release
@@ -423,7 +423,7 @@ jobs:
       XMAKE_GLOBALDIR: D:\xmake_global
     steps:
       - name: Cache xmake dependencies
-        uses: actions/cache@v5
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: D:\xmake_global\.xmake\packages
           key: "${{ runner.os }}-xmake-deps-${{ matrix.cache }}-${{ github.run_id }}"
@@ -431,7 +431,7 @@ jobs:
             ${{ runner.os }}-xmake-deps-${{ matrix.cache }}-
 
       - name: Checkout code
-        uses: actions/checkout@v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Initialize submodules
         run: git submodule update --init --recursive
@@ -475,7 +475,7 @@ jobs:
       - name: Upload unsigned Windows installer for test signing
         if: github.event_name == 'workflow_dispatch' && inputs.sign_windows_test
         id: upload-unsigned-windows-installer
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: ${{ github.workspace }}/apps/desktop/scripts/windows/crossdesk-win-${{ matrix.arch }}-${{ env.VERSION_NUM }}.exe
           archive: false
@@ -529,19 +529,19 @@ jobs:
           ./apps/desktop/scripts/windows/pkg.ps1 -Version $env:VERSION_NUM -Arch $env:WINDOWS_ARCH -Portable
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: crossdesk-win-${{ matrix.arch }}-${{ env.VERSION_NUM }}
           path: ${{ github.workspace }}/apps/desktop/scripts/windows/crossdesk-win-${{ matrix.arch }}-${{ env.VERSION_NUM }}.exe
           if-no-files-found: error
-
+          retention-days: 14
       - name: Upload portable artifact
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: crossdesk-win-${{ matrix.arch }}-portable-${{ env.VERSION_NUM }}
           path: ${{ github.workspace }}/apps/desktop/scripts/windows/crossdesk-win-${{ matrix.arch }}-portable-${{ env.VERSION_NUM }}.zip
           if-no-files-found: error
-
+          retention-days: 14
   sign-android:
     name: Sign Android release
     needs: build-android
@@ -566,10 +566,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v5
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Download release artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           # Raw EXEs are temporary SignPath inputs. Release packages use artifact names without extensions.
           pattern: '!*.exe'
