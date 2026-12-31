@@ -16,6 +16,7 @@ jobs:
     name: Upload release downloads and update version.json
     if: github.event_name == 'workflow_dispatch' || (github.event.release.tag_name != 'latest' && !github.event.release.prerelease)
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     concurrency:
       group: publish-release-metadata
       cancel-in-progress: false
