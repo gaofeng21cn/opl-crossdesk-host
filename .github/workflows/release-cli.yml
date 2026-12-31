@@ -15,6 +15,7 @@ permissions:
 jobs:
   prepare:
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     outputs:
       dry_run: ${{ steps.release.outputs.dry_run }}
       version: ${{ steps.release.outputs.version }}

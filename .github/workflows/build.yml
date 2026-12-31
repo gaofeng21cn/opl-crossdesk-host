@@ -36,6 +36,7 @@ jobs:
   prepare-version:
     name: Resolve desktop version
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     outputs:
       version: ${{ steps.version.outputs.version }}
     # Resolve the date once for every desktop build and the release job.
@@ -96,6 +97,7 @@ jobs:
     name: Build Linux (${{ matrix.arch }})
     needs: prepare-version
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     env:
       LEGAL_VERSION: ${{ needs.prepare-version.outputs.version }}
     strategy:
@@ -216,6 +218,7 @@ jobs:
     name: Build on macOS
     needs: prepare-version
     runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
     env:
       VERSION_NUM: ${{ needs.prepare-version.outputs.version }}
       MACOSX_DEPLOYMENT_TARGET: "14.0"
@@ -416,6 +419,7 @@ jobs:
             cuda: "false"
             cache: x86
     runs-on: windows-2022
+    timeout-minutes: 90
     env:
       VERSION_NUM: ${{ needs.prepare-version.outputs.version }}
       WINDOWS_ARCH: ${{ matrix.arch }}
@@ -559,7 +563,8 @@ jobs:
     name: Publish Release
     if: startsWith(github.ref, 'refs/tags/v')
     needs: [prepare-version, build-linux, build-macos, build-ios, build-android, sign-android, build-windows]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     concurrency:
       group: publish-release-metadata
       cancel-in-progress: false
