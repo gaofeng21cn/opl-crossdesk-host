@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   close_inactive_issues:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-slim
     steps:
       - name: Check inactive issues and close them
         uses: actions/github-script@v7
