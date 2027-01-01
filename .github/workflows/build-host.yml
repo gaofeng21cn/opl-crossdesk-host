@@ -21,25 +21,12 @@ concurrency:
 jobs:
   build:
     name: Build ${{ matrix.platform }}
-    if: github.event_name != 'pull_request' || matrix.platform != 'macos-x64'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - platform: macos-arm64
-            runner: macos-15
-            xmake_plat: macosx
-            xmake_arch: arm64
-          - platform: macos-x64
-            runner: macos-15-intel
-            xmake_plat: macosx
-            xmake_arch: x86_64
-          - platform: windows-x64
-            runner: windows-2022
-            xmake_plat: windows
-            xmake_arch: x64
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"platform":"macos-arm64","runner":"macos-15","xmake_plat":"macosx","xmake_arch":"arm64"},{"platform":"windows-x64","runner":"windows-2022","xmake_plat":"windows","xmake_arch":"x64"}]' || '[{"platform":"macos-arm64","runner":"macos-15","xmake_plat":"macosx","xmake_arch":"arm64"},{"platform":"macos-x64","runner":"macos-15-intel","xmake_plat":"macosx","xmake_arch":"x86_64"},{"platform":"windows-x64","runner":"windows-2022","xmake_plat":"windows","xmake_arch":"x64"}]') }}
     env:
       HOST_PLAT: ${{ matrix.xmake_plat }}
       HOST_ARCH: ${{ matrix.xmake_arch }}
