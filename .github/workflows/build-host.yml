@@ -21,6 +21,7 @@ concurrency:
 jobs:
   build:
     name: Build ${{ matrix.platform }}
+    if: github.event_name != 'pull_request' || matrix.platform != 'macos-x64'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     strategy:
@@ -60,7 +61,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.xmake/packages
-          key: "${{ runner.os }}-xmake-host-${{ matrix.platform }}-${{ hashFiles('xmake.lua', 'apps/desktop/xmake/*.lua') }}-${{ github.run_id }}"
+          key: "${{ runner.os }}-xmake-host-${{ matrix.platform }}-${{ hashFiles('xmake.lua', 'apps/desktop/xmake/*.lua') }}"
           restore-keys: |
             ${{ runner.os }}-xmake-host-${{ matrix.platform }}-
       - name: Cache xmake packages (Windows)
@@ -68,7 +69,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: D:\xmake_global\.xmake\packages
-          key: "${{ runner.os }}-xmake-host-${{ matrix.platform }}-${{ hashFiles('xmake.lua', 'apps/desktop/xmake/*.lua') }}-${{ github.run_id }}"
+          key: "${{ runner.os }}-xmake-host-${{ matrix.platform }}-${{ hashFiles('xmake.lua', 'apps/desktop/xmake/*.lua') }}"
           restore-keys: |
             ${{ runner.os }}-xmake-host-${{ matrix.platform }}-
       - name: Configure and build (macOS)
